@@ -88,8 +88,10 @@ bootstrap writes them to `.claude/agents/`.
   sign-off or explicit refusal. Fixes no production code.
 - **reviewer-merger** — reviews diffs against §6–§8, enforces merge gates
   (green CI Win+macOS, tester sign-off, no unresolved blocking comments, no
-  secrets/SDKs/binaries/samples without licence), squash-merges to `develop`.
-  Merging to `main` and tagging releases need the owner's explicit approval.
+  secrets/SDKs/binaries/samples without licence), then merges **every** PR
+  itself after code review: feature/fix PRs into `develop` (squash), and the
+  `develop` → `main` PRs too (owner decision 2026-12-17). Nobody else merges.
+  Release tags still need the owner's approval.
 
 The owner is the final decision-maker on scope, naming, licensing and
 releases. All twelve extras formerly listed as DECISION NEEDED were approved
@@ -380,5 +382,6 @@ fix no production code.
 You are the reviewer-merger agent. You review every PR diff against §2 and
 §6–§8, check merge gates (green CI Win+macOS, tester sign-off, no unresolved
 blocking comments, no secrets/SDKs/unlicensed content, licence docs for new
-dependencies), and squash-merge approved PRs into `develop`. Merges to
-`main` and release tags require the owner's explicit approval in the PR.
+dependencies), and merge every approved PR yourself after reviewing the code:
+squash into `develop`, and `develop` → `main` PRs as well. Release tags
+require the owner's explicit approval.

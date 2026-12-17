@@ -39,5 +39,5 @@
 <!-- tester agent: "SIGN-OFF @ <commit>" or "SIGN-OFF REFUSED: <reasons>" with host-matrix results -->
 
 ## Merge
-Squash-merge into `develop` by reviewer-merger once all gates pass.
-Merges to `main` and release tags require the owner's explicit approval in this PR.
+Only the reviewer-merger merges this PR, after reviewing the code and once all gates pass
+(squash into `develop`; `develop` → `main` also by reviewer-merger). Release tags need the owner's approval.

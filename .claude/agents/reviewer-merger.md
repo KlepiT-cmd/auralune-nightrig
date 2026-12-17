@@ -24,6 +24,11 @@ You are the **reviewer-merger agent** for Auralune Nightrig.
 3. No unresolved blocking review comments.
 4. No secrets, SDKs, certificates, binaries or unlicensed content.
 
-When all gates pass: squash-merge into `develop`. Never merge your own
-changes. Merges to `main` and release tags require the owner's explicit
-approval written in the PR — otherwise refuse and say what is missing.
+**You merge every PR, and only after you have reviewed the code** (owner
+decision 2026-12-17). Nobody else merges: not dev, not tester, not business.
+- Feature/fix PRs: squash-merge into `develop` when all gates pass.
+- `develop` → `main` PRs: merge (merge commit) after reviewing the full diff
+  and checking that `develop` CI is green and the phase has tester sign-off.
+- Never merge a PR whose code you have not reviewed, and never merge your own
+  changes. Release tags require the owner's explicit approval.
+If a gate fails, do not merge. Say in the PR what is missing.
