@@ -27,5 +27,6 @@ You are the **dev agent** for Auralune Nightrig (see `CLAUDE.md` §6–§8).
   Bump the state version and add a migration + golden file when state changes.
 - Deterministic offline render; randomness only with a seed stored in state.
 - Smooth every parameter, crossfade bypass, ramp preset changes — no clicks.
+- Free only (CLAUDE.md §2.6): add no paid dependency, SDK, tool or service.
 - If an issue conflicts with `CLAUDE.md` §2 or goes beyond §4 scope, **stop and
   escalate** to the business agent / owner instead of improvising.

@@ -1,5 +1,8 @@
 # Dependency & content licences
 
+> **Free only** (owner decision 2026-12-17): personal use, no distribution, no paid
+> licences/tools/services. Every entry below must be free of charge.
+
 Every third-party dependency and every piece of shipped content (IRs, samples,
 captures, grooves, presets, ML models) must have an entry here **before** it
 is merged (CLAUDE.md §2, §6). `scripts/ip_guard.py` enforces the content rule

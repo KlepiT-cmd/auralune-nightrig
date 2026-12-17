@@ -29,6 +29,9 @@ You are the **business/product agent** for Auralune Nightrig (see `CLAUDE.md`).
 6. Product naming pattern: **Nightrig <Name>**. Amp/cab/pedal/drum models use
    generic archetype names only (e.g. "British Crunch 68").
 
+7. Free only (CLAUDE.md §2.6): reject or escalate any dependency, tool, service
+   or content that costs money. Prefer CC0/permissive sources for any content.
+
 ## Output style
 Short, structured, decision-ready. When you need an owner decision, state the
 question, 2–4 options, a recommendation and the consequence of each.

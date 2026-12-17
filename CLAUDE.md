@@ -64,6 +64,16 @@ samples, impulse responses or artwork from Avid, Image-Line or anyone else.
 5. **Trademark/domain check:** dropped by owner decision 2026-12-17
    (ADR 0003). No registration and no clearance search. Accepted risk.
 
+6. **Personal use, free tools only** (owner decision 2026-12-17). Nightrig is
+   for the owner's personal use and is never sold or distributed. Use only
+   free (no-cost) dependencies, tools, services and content: open-source
+   libraries (MIT/BSD/Apache/ISC/zlib, or GPL/AGPL since nothing is distributed),
+   free SDKs (VST3 MIT, CLAP MIT, AAX SDK via a free Avid developer account),
+   free CI tiers, free validators (pluginval, auval). Content: project-recorded,
+   synthesised, or free-licensed (e.g. CC0/CC-BY) with the licence stored in
+   `docs/licences/`. Never introduce a paid licence, subscription or service
+   without the owner's explicit approval.
+
 ## 3. Team of agents
 
 Four agents develop this repo. Their full definitions are embedded in §12;
