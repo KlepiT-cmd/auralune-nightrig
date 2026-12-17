@@ -44,4 +44,4 @@ Without a commercial licence, JUCE can only be used under **AGPLv3**:
    plugin release.
 
 ## Status of the follow-up
-Decided by the owner on 2026-12-17: **option 3**. JUCE stays for internal development and testing only. No plugin binary is distributed until the owner chooses between AGPLv3 and replacing JUCE, which must happen before the first public plugin release (Phase 7 gate).
+Decided by the owner on 2026-12-17: **option 3**. Nightrig is for the owner's **personal use only** and will not be sold or distributed. With no distribution, the AGPLv3 terms impose no obligations, so JUCE can be used freely, AAX included, on the owner's own machine. JUCE stays for internal development and testing only. No plugin binary is distributed until the owner chooses between AGPLv3 and replacing JUCE, which must happen before the first public plugin release (Phase 7 gate).

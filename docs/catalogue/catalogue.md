@@ -60,7 +60,6 @@ bass rig expansion, AU + CLAP, content store (opt-in, ADR first), controller int
 Nightrig Remote (mobile/tablet companion).
 
 ## Note for §2.1 (2026-12-17)
-"British Vintage 30" contains an existing speaker model name, and "Bluesbreak" is close to
-an existing pedal name. The owner approved them, but §2.1 forbids third-party product
-names. Owner to confirm whether they stay or get replaced (suggested: "British Classic 30",
-"Blues Crunch Drive").
+"British Vintage 30" and "Bluesbreak" are close to existing product names. Nightrig is
+for the owner's personal use only (not distributed), so the owner keeps them as approved.
+Revisit if the product is ever distributed.

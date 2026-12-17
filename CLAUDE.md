@@ -267,8 +267,8 @@ features are not duplicated without a business-agent issue explaining why.
 - **Dependencies**: minimal, licence-recorded in `docs/licences/`; no GPL
   code in shipped binaries unless the owner approves a licensing ADR.
   JUCE: the owner decided on 2026-12-17 not to buy a commercial licence
-  (ADR 0002). Distributed JUCE binaries would therefore be AGPLv3. Still
-  open: whether to open-source the plugins (AGPL) or replace JUCE in the wrappers.
+  (ADR 0002). Nightrig is for the owner's personal use only and is not
+  distributed, so the AGPLv3 terms impose no obligations. Revisit only if that changes.
 
 ## 7. DSP quality rules
 

@@ -11,7 +11,7 @@
 - **Dokumentáció:** ADR-ek, licencnyilvántartás, teszttervek, DSP jegyzetek, felhasználói kézikönyv, roadmap, katalógus, 21 issue elfogadási kritériumokkal, PR sablon, CI (Linux/macOS/Windows + pluginval + IP-őr).
 
 ## Tulajdonosi döntést igényel
-1. **JUCE:** nincs kereskedelmi licenc (eldöntve, ADR 0002). Még nyitott: AGPLv3 alatt nyílt forráskódúvá tesszük a pluginokat, vagy lecseréljük a JUCE-t a wrapperekben.
+1. **JUCE:** nincs kereskedelmi licenc (eldöntve, ADR 0002). A Nightrig csak saját használatra készül, nem lesz terjesztve, ezért az AGPL semmilyen kötelezettséget nem ró rád.
 2. **Védjegy:** nincs bejegyzés és nincs ellenőrzés (eldöntve, ADR 0003).
 3. **Amp-, láda- és dobarchetípus-nevek** (katalógus): mind javaslat, a jóváhagyásod kell hozzájuk.
 
