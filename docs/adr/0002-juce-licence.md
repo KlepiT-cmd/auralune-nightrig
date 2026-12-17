@@ -1,6 +1,6 @@
 # ADR 0002 — JUCE licence for shipped binaries
 
-- **Status:** Decided in part. No commercial licence. **Follow-up decision open:** AGPLv3 release or replacing JUCE
+- **Status:** Decided. No commercial licence. JUCE is for internal use only until the AGPL-or-replace decision before the first release
 - **Date:** 2026-12-17
 - **Decided by:** owner (Tibor), 2026-12-17: "no JUCE commercial licence"
 
@@ -44,4 +44,4 @@ Without a commercial licence, JUCE can only be used under **AGPLv3**:
    plugin release.
 
 ## Status of the follow-up
-_Pending owner._
+Decided by the owner on 2026-12-17: **option 3**. JUCE stays for internal development and testing only. No plugin binary is distributed until the owner chooses between AGPLv3 and replacing JUCE, which must happen before the first public plugin release (Phase 7 gate).

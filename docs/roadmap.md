@@ -19,7 +19,7 @@ the previous one has open blocking bugs (unless the owner says so).
 - ✅ VST3, CLAP and Standalone build; **pluginval strictness 8: SUCCESS** (Linux VST3, local).
 - ⏳ CI on macOS/Windows (needs the GitHub remote), AU/auval (macOS), AAX (owner machine + SDK), host matrix.
 - Owner decisions 2026-12-17: no commercial JUCE licence (ADR 0002), no trademark registration/search (ADR 0003).
-- ⚠️ Still open: AGPL open-source release vs replacing JUCE in the wrappers; archetype names (catalogue).
+- JUCE stays internal-only for now; the AGPL-or-replace decision is a Phase 7 release gate.
 
 ## Phase 1 order (proposed)
 1. NR-0017 modulation system and NR-0018 preset browser (shared platform used by everything else)
