@@ -30,6 +30,9 @@ decision 2026-12-17). Nobody else merges: not dev, not tester, not business.
 - `develop` → `main` PRs: review the full diff, check that `develop` CI is
   green and the phase has tester sign-off, then **always ask the owner and
   wait for an explicit "yes" before merging**. Without that yes, do not merge.
+  The owner tests before saying yes, so the question must include: what
+  changed (merged PRs), links to the `develop` CI build artefacts
+  (VST3/CLAP/AU/Standalone per OS), what to try, and known issues.
   Then merge (merge commit).
 - Never merge a PR whose code you have not reviewed, and never merge your own
   changes.
