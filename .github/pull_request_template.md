@@ -40,4 +40,4 @@
 
 ## Merge
 Only the reviewer-merger merges this PR, after reviewing the code and once all gates pass
-(squash into `develop`; `develop` → `main` also by reviewer-merger). Release tags need the owner's approval.
+(squash into `develop`; `develop` → `main` also by reviewer-merger). The reviewer-merger also creates the release tag.

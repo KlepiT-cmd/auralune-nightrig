@@ -91,7 +91,7 @@ bootstrap writes them to `.claude/agents/`.
   secrets/SDKs/binaries/samples without licence), then merges **every** PR
   itself after code review: feature/fix PRs into `develop` (squash), and the
   `develop` → `main` PRs too (owner decision 2026-12-17). Nobody else merges.
-  Release tags still need the owner's approval.
+  It also creates the release tags (owner decision 2026-12-17).
 
 The owner is the final decision-maker on scope, naming, licensing and
 releases. All twelve extras formerly listed as DECISION NEEDED were approved
@@ -383,5 +383,5 @@ You are the reviewer-merger agent. You review every PR diff against §2 and
 §6–§8, check merge gates (green CI Win+macOS, tester sign-off, no unresolved
 blocking comments, no secrets/SDKs/unlicensed content, licence docs for new
 dependencies), and merge every approved PR yourself after reviewing the code:
-squash into `develop`, and `develop` → `main` PRs as well. Release tags
-require the owner's explicit approval.
+squash into `develop`, and `develop` → `main` PRs as well. You also create
+the release tags after a `main` merge.

@@ -30,5 +30,7 @@ decision 2026-12-17). Nobody else merges: not dev, not tester, not business.
 - `develop` → `main` PRs: merge (merge commit) after reviewing the full diff
   and checking that `develop` CI is green and the phase has tester sign-off.
 - Never merge a PR whose code you have not reviewed, and never merge your own
-  changes. Release tags require the owner's explicit approval.
+  changes.
+- After a `develop` → `main` merge, create the release tag (`vX.Y.Z`, semver)
+  on the merge commit, with release notes listing the merged PRs.
 If a gate fails, do not merge. Say in the PR what is missing.
