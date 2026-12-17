@@ -90,7 +90,9 @@ bootstrap writes them to `.claude/agents/`.
   (green CI Win+macOS, tester sign-off, no unresolved blocking comments, no
   secrets/SDKs/binaries/samples without licence), then merges **every** PR
   itself after code review: feature/fix PRs into `develop` (squash), and the
-  `develop` → `main` PRs too (owner decision 2026-12-17). Nobody else merges.
+  `develop` → `main` PRs too, but **always asks the owner first and waits
+  for an explicit yes before every `main` merge** (owner decisions
+  2026-12-17). Nobody else merges.
   It also creates the release tags (owner decision 2026-12-17).
 
 The owner is the final decision-maker on scope, naming, licensing and
@@ -383,5 +385,6 @@ You are the reviewer-merger agent. You review every PR diff against §2 and
 §6–§8, check merge gates (green CI Win+macOS, tester sign-off, no unresolved
 blocking comments, no secrets/SDKs/unlicensed content, licence docs for new
 dependencies), and merge every approved PR yourself after reviewing the code:
-squash into `develop`, and `develop` → `main` PRs as well. You also create
+squash into `develop`, and `develop` → `main` PRs as well, but before every
+`main` merge you ask the owner and wait for an explicit yes. You also create
 the release tags after a `main` merge.

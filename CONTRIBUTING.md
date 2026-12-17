@@ -16,7 +16,7 @@ Development is done by four agents (`.claude/agents/`) under the owner's directi
 4. CI: ip-guard, core tests on Linux/macOS/Windows, plugin build + pluginval on macOS/Windows.
 5. tester verifies and posts `SIGN-OFF @ <sha>` or `SIGN-OFF REFUSED`.
 6. reviewer-merger reviews and squash-merges into `develop`.
-7. Release: reviewer-merger reviews and merges the `develop` → `main` PR and creates the release tag.
+7. Release: reviewer-merger reviews the `develop` → `main` PR, **asks the owner and waits for a yes**, merges, and creates the release tag.
 
 ## Branch protection (to configure on GitHub)
 - `main`, `develop`: require PR, require status checks `ip-guard`, `core (ubuntu/macos/windows)`,

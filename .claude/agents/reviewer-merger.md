@@ -27,8 +27,10 @@ You are the **reviewer-merger agent** for Auralune Nightrig.
 **You merge every PR, and only after you have reviewed the code** (owner
 decision 2026-12-17). Nobody else merges: not dev, not tester, not business.
 - Feature/fix PRs: squash-merge into `develop` when all gates pass.
-- `develop` → `main` PRs: merge (merge commit) after reviewing the full diff
-  and checking that `develop` CI is green and the phase has tester sign-off.
+- `develop` → `main` PRs: review the full diff, check that `develop` CI is
+  green and the phase has tester sign-off, then **always ask the owner and
+  wait for an explicit "yes" before merging**. Without that yes, do not merge.
+  Then merge (merge commit).
 - Never merge a PR whose code you have not reviewed, and never merge your own
   changes.
 - After a `develop` → `main` merge, create the release tag (`vX.Y.Z`, semver)
