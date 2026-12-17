@@ -2,14 +2,15 @@
 
 Source of truth for scope is CLAUDE.md §4 and §4.7. Product names follow
 **Nightrig <Name>**. Module ids are stable once released. Archetype names
-are generic (§2.1); every name marked *(proposed)* needs owner approval.
+are generic (§2.1). The amp, cabinet, speaker, mic, pedal and drum archetype names
+below were **approved by the owner on 2026-12-17**. Exceptions under review: see the note at the end.
 
 ## Mixing & creative effects (§4.1)
 
 | Product | Module id | Contents | Phase |
 |---|---|---|---|
 | Nightrig EQ | `nightrig.eq` | 8 bands, dynamic per band, linear phase, M/S, spectrum, masking data | 0 ✅ |
-| Nightrig Compressor | `nightrig.comp` | characters: Clean, Opto, Vari-Mu, FET-style, Bus *(proposed)* | 1 |
+| Nightrig Compressor | `nightrig.comp` | characters: Clean, Opto, Vari-Mu, FET-style, Bus | 1 |
 | Nightrig Limiter | `nightrig.limiter` | lookahead, true-peak option (mixing use; mastering lives in Mastering Suite) | 1 |
 | Nightrig Gate | `nightrig.gate` | gate / expander, sidechain filter | 1 |
 | Nightrig De-Esser | `nightrig.deesser` | split-band / wideband | 1 |
@@ -29,26 +30,25 @@ are generic (§2.1); every name marked *(proposed)* needs owner approval.
 
 ## Nightrig Amp (§4.2, §4.7.8)
 
-Amp heads *(all names proposed)*:
+Amp heads:
 American Tweed 57 · American Clean 65 · American Silver 72 · British Chime 63 (Class A) ·
 British Crunch 68 · British Hot-Rod 85 · Modern American High-Gain · Modern British High-Gain ·
 Boutique Clean · Boutique High-Gain · Doom Fuzz Head · Solid-State Jazz Clean · Acoustic Stage ·
 Bass Tube Head · Bass Solid-State Head · Bass Hybrid Head.
 
-Cabinets *(proposed)*: 1×12 Open, 1×12 Closed, 2×12 Open/Closed, 4×12 Straight/Slant
-(speaker characters: American Alnico, British Green-Back-style → **"British Vintage Green"**,
-British V30-style → **"British Vintage 30"** — *names need legal review, ADR 0003*), 1×15,
+Cabinets: 1×12 Open, 1×12 Closed, 2×12 Open/Closed, 4×12 Straight/Slant
+(speaker characters: American Alnico, British Vintage Green, British Vintage 30, Modern High-Power), 1×15,
 Bass 4×10, 8×10, 2×10, 1×18. Mics: Dynamic, Ribbon, Condenser characters; room mic.
 
 Pedalboard: tuner, gate, compressor, clean boost, overdrives (Green Drive, Transparent Drive,
-Bluesbreak *(proposed)*), distortion, fuzzes (Silicon, Germanium, Octave *(proposed)*), EQ,
+Bluesbreak), distortion, fuzzes (Silicon, Germanium, Octave), EQ,
 wah (auto/MIDI/expression), volume, chorus/flanger/phaser, tremolo, delay, reverb, looper,
 octave/pitch, synth pedal. Dual-amp stereo rigs, scenes, MIDI learn, spillover.
 
 ## Nightrig Drums (§4.3)
 Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
-**Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** *(proposed — generic
-stand-ins for the classic drum-machine families)*. Acoustic kits (project-recorded only): studio rock,
+**Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** (generic stand-ins for the
+classic drum-machine families). Acoustic kits (project-recorded only): studio rock,
 vintage, jazz, metal, funk, brushes, hybrid, percussion. Sampler pads, step sequencer, grooves, 16 pads.
 
 ## Owner-approved extras (§4.7) — Phases 5–6
@@ -58,3 +58,9 @@ Nightrig Keys (piano, EP, drawbar organ), Nightrig Orchestra (strings, brass, ch
 (loop slicer / editor), Nightrig MIDI FX (arp, chords, humanise, scale lock, strum, probability),
 bass rig expansion, AU + CLAP, content store (opt-in, ADR first), controller integration,
 Nightrig Remote (mobile/tablet companion).
+
+## Note for §2.1 (2026-12-17)
+"British Vintage 30" contains an existing speaker model name, and "Bluesbreak" is close to
+an existing pedal name. The owner approved them, but §2.1 forbids third-party product
+names. Owner to confirm whether they stay or get replaced (suggested: "British Classic 30",
+"Blues Crunch Drive").
