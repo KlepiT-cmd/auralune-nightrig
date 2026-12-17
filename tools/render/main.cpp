@@ -1,0 +1,102 @@
+// nightrig-render: deterministic offline render of any Nightrig module.
+//   nightrig-render --module nightrig.eq --in in.wav --out out.wav
+//                   [--state preset.nrpreset] [--set b3.on=1 --set b3.gain=6]
+//                   [--block 512] [--hash] [--list] [--params]
+#include "Wav.h"
+#include "nightrig/core/Version.h"
+#include "nightrig/modules/Registry.h"
+
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace nightrig;
+
+static int usage() {
+    std::puts("nightrig-render " NIGHTRIG_VERSION_STRING "\n"
+              "  --module <id>       module id (see --list)\n"
+              "  --in <wav> --out <wav>\n"
+              "  --state <file>      load a NIGHTRIG-STATE preset\n"
+              "  --set id=value      set a parameter (repeatable)\n"
+              "  --block <n>         host block size (default 512)\n"
+              "  --hash              print FNV-1a hash of the output (golden renders)\n"
+              "  --list              list modules   --params  list parameters\n"
+              "  --save-state <file> write the resulting state");
+    return 2;
+}
+
+int main(int argc, char** argv) {
+    std::string moduleId = "nightrig.eq", in, out, stateFile, saveState;
+    std::vector<std::string> sets;
+    int block = 512;
+    bool hash = false, list = false, listParams = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : std::string(); };
+        if (a == "--module") moduleId = next();
+        else if (a == "--in") in = next();
+        else if (a == "--out") out = next();
+        else if (a == "--state") stateFile = next();
+        else if (a == "--save-state") saveState = next();
+        else if (a == "--set") sets.push_back(next());
+        else if (a == "--block") block = std::max(1, std::atoi(next().c_str()));
+        else if (a == "--hash") hash = true;
+        else if (a == "--list") list = true;
+        else if (a == "--params") listParams = true;
+        else return usage();
+    }
+    if (list) { for (const auto& m : availableModules()) std::printf("%s\t%s\t%s\tphase %d\n", m.id.c_str(), m.name.c_str(), m.category.c_str(), m.phase); return 0; }
+
+    auto module = createModule(moduleId);
+    if (!module) { std::fprintf(stderr, "unknown module '%s'\n", moduleId.c_str()); return 1; }
+    auto& p = module->params();
+    if (listParams) {
+        for (int i = 0; i < p.size(); ++i) {
+            const auto& s = p.spec(i);
+            std::printf("%-14s #%-4d %-28s [%g .. %g] default %s\n", s.id.c_str(), s.numericId, s.name.c_str(), s.min, s.max, s.toText(s.def).c_str());
+        }
+        return 0;
+    }
+    if (!stateFile.empty()) {
+        std::ifstream f(stateFile); std::stringstream ss; ss << f.rdbuf();
+        const auto r = module->loadState(ss.str());
+        if (!r.ok) { std::fprintf(stderr, "state: %s\n", r.error.c_str()); return 1; }
+    }
+    for (const auto& s : sets) {
+        const auto eq = s.find('=');
+        const int idx = eq == std::string::npos ? -1 : p.indexOf(s.substr(0, eq));
+        if (idx < 0) { std::fprintf(stderr, "unknown parameter in '%s'\n", s.c_str()); return 1; }
+        p.set(idx, std::stof(s.substr(eq + 1)));
+    }
+    if (in.empty() || out.empty()) return usage();
+
+    tools::WavData wav; std::string err;
+    if (!tools::readWav(in, wav, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    const int nch = static_cast<int>(wav.channels.size());
+    module->prepare(wav.sampleRate, block, nch);
+
+    // Append the latency + tail so nothing is cut, then compensate latency.
+    const int latency = module->latencySamples();
+    const int tail = static_cast<int>(module->tailSeconds() * wav.sampleRate);
+    const int total = wav.numFrames() + latency + tail;
+    for (auto& c : wav.channels) c.resize(static_cast<size_t>(total), 0.0f);
+
+    std::vector<float*> ptrs(static_cast<size_t>(nch));
+    for (int pos = 0; pos < total; pos += block) {
+        const int n = std::min(block, total - pos);
+        module->updateNonRealtime(); // deterministic: same call pattern every run
+        for (int c = 0; c < nch; ++c) ptrs[static_cast<size_t>(c)] = wav.channels[static_cast<size_t>(c)].data() + pos;
+        ProcessContext ctx; ctx.channels = ptrs.data(); ctx.numChannels = nch; ctx.numSamples = n; ctx.offline = true;
+        module->process(ctx);
+    }
+    for (auto& c : wav.channels) c.erase(c.begin(), c.begin() + latency);
+
+    if (!tools::writeWav(out, wav, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    if (!saveState.empty()) { std::ofstream f(saveState); f << module->saveState(); }
+    std::printf("rendered %d frames x %d ch @ %.0f Hz, latency %d samples\n", wav.numFrames(), nch, wav.sampleRate, latency);
+    if (hash) std::printf("hash %016llx\n", static_cast<unsigned long long>(tools::hashAudio(wav)));
+    return 0;
+}

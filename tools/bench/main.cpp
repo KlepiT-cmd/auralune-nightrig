@@ -1,0 +1,39 @@
+// nightrig-bench: CPU cost per module and quality mode (CLAUDE.md §8).
+// Prints % of one core needed for real-time at 48 kHz stereo, block 256.
+#include "nightrig/modules/Registry.h"
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace nightrig;
+
+int main(int argc, char** argv) {
+    const std::string id = argc > 1 ? argv[1] : "nightrig.eq";
+    const double sr = 48000.0; const int block = 256, seconds = 10, total = static_cast<int>(sr) * seconds;
+    std::printf("module %s, %d s stereo @ 48 kHz, block %d, all bands on\n", id.c_str(), seconds, block);
+    std::printf("%-10s %-8s %10s %10s\n", "phase", "quality", "CPU %", "latency");
+    const char* qn[] = { "Eco", "Normal", "Ultra" };
+    for (int phase = 0; phase < 2; ++phase)
+        for (int q = 0; q < 3; ++q) {
+            auto m = createModule(id);
+            if (!m) { std::fprintf(stderr, "unknown module\n"); return 1; }
+            auto& p = m->params();
+            for (int b = 1; b <= 8; ++b) { p.set(p.indexOf("b" + std::to_string(b) + ".on"), 1); p.set(p.indexOf("b" + std::to_string(b) + ".gain"), 3); }
+            p.set(p.indexOf("b4.dyn"), 1);
+            p.set(p.indexOf("eq.phase"), static_cast<float>(phase)); p.set(p.indexOf("quality"), static_cast<float>(q));
+            m->prepare(sr, block, 2);
+            std::vector<float> l(static_cast<size_t>(block)), r(static_cast<size_t>(block));
+            uint32_t seed = 1;
+            float* ch[2] = { l.data(), r.data() };
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int pos = 0; pos < total; pos += block) {
+                for (int i = 0; i < block; ++i) { seed = seed * 1664525u + 1013904223u; l[static_cast<size_t>(i)] = r[static_cast<size_t>(i)] = static_cast<float>(seed >> 9) / 8388608.0f - 0.5f; }
+                ProcessContext ctx; ctx.channels = ch; ctx.numChannels = 2; ctx.numSamples = block;
+                m->process(ctx);
+            }
+            const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("%-10s %-8s %9.2f%% %8d smp\n", phase ? "linear" : "minimum", qn[q], 100.0 * el / seconds, m->latencySamples());
+        }
+    return 0;
+}

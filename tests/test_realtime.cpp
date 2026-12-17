@@ -1,0 +1,45 @@
+// Verifies CLAUDE.md §6: the audio thread never allocates.
+#include "TestFramework.h"
+#include "TestUtil.h"
+#include "nightrig/eq/NightrigEq.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <new>
+
+static std::atomic<bool> gTrack{ false };
+static std::atomic<int> gAllocs{ 0 };
+
+void* operator new(std::size_t n) {
+    if (gTrack.load(std::memory_order_relaxed)) gAllocs.fetch_add(1);
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+using namespace nightrig;
+using namespace nrtest;
+
+TEST("realtime: process() performs zero heap allocations (all modes)") {
+    for (int phase : { 0, 1 }) {
+        eq::NightrigEq m;
+        for (int b = 1; b <= 8; ++b) setParam(m, ("b" + std::to_string(b) + ".on").c_str(), 1);
+        setParam(m, "b4.dyn", 1); setParam(m, "match", 1); setParam(m, "eq.phase", static_cast<float>(phase));
+        m.prepare(48000.0, 512, 2);
+        auto buf = noise(2, 512 * 100);
+        float* ptrs[2] = {};
+        const int gainIdx = m.params().indexOf("b4.gain"), typeIdx = m.params().indexOf("b2.type"), qIdx = m.params().indexOf("quality");
+        gAllocs = 0; gTrack = true;
+        for (int pos = 0; pos < 512 * 100; pos += 512) {
+            if (pos == 512 * 50) { // parameter automation during playback
+                m.params().set(gainIdx, 7.0f); m.params().set(typeIdx, 0.0f); m.params().set(qIdx, 0.0f);
+            }
+            ptrs[0] = buf[0].data() + pos; ptrs[1] = buf[1].data() + pos;
+            ProcessContext ctx; ctx.channels = ptrs; ctx.numChannels = 2; ctx.numSamples = 512;
+            m.process(ctx);
+        }
+        gTrack = false;
+        CHECK_MSG(gAllocs.load() == 0, "allocations: " + std::to_string(gAllocs.load()));
+    }
+}

@@ -1,0 +1,13 @@
+NIGHTRIG-STATE
+module=nightrig.eq
+version=1
+meta.name=Golden v1 — do not edit
+out.gain=0
+eq.phase=0
+quality=1
+b4.on=1
+b4.type=0
+b4.freq=2500
+b4.gain=-3.5
+b4.q=1.2
+b4.place=1

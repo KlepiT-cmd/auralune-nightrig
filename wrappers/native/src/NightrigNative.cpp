@@ -1,0 +1,115 @@
+#include "nightrig_native.h"
+#include "nightrig/core/Version.h"
+#include "nightrig/eq/NightrigEq.h"
+#include "nightrig/modules/Registry.h"
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <vector>
+
+struct nr_instance {
+    nightrig::ModulePtr module;
+    std::vector<float> spectrum;
+};
+
+using namespace nightrig;
+
+extern "C" {
+
+int nr_abi_version(void) { return NR_ABI_VERSION; }
+const char* nr_version_string(void) { return NIGHTRIG_VERSION_STRING; }
+
+int nr_module_count(void) { return static_cast<int>(availableModules().size()); }
+const char* nr_module_id(int i) {
+    const auto& m = availableModules();
+    return (i >= 0 && i < static_cast<int>(m.size())) ? m[static_cast<size_t>(i)].id.c_str() : nullptr;
+}
+const char* nr_module_name(int i) {
+    const auto& m = availableModules();
+    return (i >= 0 && i < static_cast<int>(m.size())) ? m[static_cast<size_t>(i)].name.c_str() : nullptr;
+}
+
+nr_instance* nr_create(const char* id) {
+    if (!id) return nullptr;
+    try {
+        auto m = createModule(id);
+        if (!m) return nullptr;
+        auto* inst = new nr_instance;
+        inst->module = std::move(m);
+        return inst;
+    } catch (...) { return nullptr; }
+}
+
+void nr_destroy(nr_instance* inst) { delete inst; }
+
+int nr_prepare(nr_instance* inst, double sr, int maxBlock, int numChannels) {
+    if (!inst || sr <= 0.0 || maxBlock <= 0 || numChannels <= 0) return 0;
+    try { inst->module->prepare(sr, maxBlock, numChannels); return 1; } catch (...) { return 0; }
+}
+
+void nr_reset(nr_instance* inst) { if (inst) inst->module->reset(); }
+
+void nr_process(nr_instance* inst, float* const* ch, int nch, int n, const float* const* sc, int nsc) {
+    if (!inst || !ch) return;
+    ProcessContext ctx;
+    ctx.channels = ch; ctx.numChannels = nch; ctx.numSamples = n;
+    ctx.sidechain = sc; ctx.numSidechainChannels = sc ? nsc : 0;
+    inst->module->process(ctx);
+}
+
+int nr_update_nonrealtime(nr_instance* inst) { return inst && inst->module->updateNonRealtime() ? 1 : 0; }
+int nr_latency_samples(const nr_instance* inst) { return inst ? inst->module->latencySamples() : 0; }
+double nr_tail_seconds(const nr_instance* inst) { return inst ? inst->module->tailSeconds() : 0.0; }
+int nr_supports_sidechain(const nr_instance* inst) { return inst && inst->module->supportsSidechain() ? 1 : 0; }
+
+int nr_param_count(const nr_instance* inst) { return inst ? inst->module->params().size() : 0; }
+
+int nr_param_info_get(const nr_instance* inst, int i, nr_param_info* out) {
+    if (!inst || !out || i < 0 || i >= inst->module->params().size()) return 0;
+    const auto& s = inst->module->params().spec(i);
+    out->id = s.id.c_str(); out->numeric_id = s.numericId; out->name = s.name.c_str(); out->unit = s.unit.c_str();
+    out->kind = static_cast<nr_param_kind>(s.kind);
+    out->min_value = s.min; out->max_value = s.max; out->default_value = s.def;
+    out->num_choices = static_cast<int>(s.choices.size()); out->log_scale = s.logScale ? 1 : 0;
+    return 1;
+}
+
+const char* nr_param_choice(const nr_instance* inst, int i, int c) {
+    if (!inst || i < 0 || i >= inst->module->params().size()) return nullptr;
+    const auto& ch = inst->module->params().spec(i).choices;
+    return (c >= 0 && c < static_cast<int>(ch.size())) ? ch[static_cast<size_t>(c)].c_str() : nullptr;
+}
+
+int nr_param_index(const nr_instance* inst, const char* id) { return (inst && id) ? inst->module->params().indexOf(id) : -1; }
+float nr_param_get(const nr_instance* inst, int i) {
+    return (inst && i >= 0 && i < inst->module->params().size()) ? inst->module->params().get(i) : 0.0f;
+}
+void nr_param_set(nr_instance* inst, int i, float v) {
+    if (inst && i >= 0 && i < inst->module->params().size()) inst->module->params().set(i, v);
+}
+
+size_t nr_state_save(const nr_instance* inst, char* buf, size_t cap) {
+    if (!inst) return 0;
+    const std::string s = inst->module->saveState();
+    if (buf && cap >= s.size() + 1) std::memcpy(buf, s.c_str(), s.size() + 1);
+    return s.size() + 1;
+}
+
+int nr_state_load(nr_instance* inst, const char* data, size_t len) {
+    if (!inst || !data) return 0;
+    try { return inst->module->loadState(std::string(data, len)).ok ? 1 : 0; } catch (...) { return 0; }
+}
+
+int nr_spectrum_get(nr_instance* inst, float* out, int maxBins, double* binHz) {
+    if (!inst || !out || maxBins <= 0) return 0;
+    auto* eqm = dynamic_cast<eq::NightrigEq*>(inst->module.get());
+    if (!eqm) return 0;
+    eqm->analyser().compute(inst->spectrum);
+    const int n = std::min(maxBins, static_cast<int>(inst->spectrum.size()));
+    std::memcpy(out, inst->spectrum.data(), sizeof(float) * static_cast<size_t>(n));
+    if (binHz) *binHz = eqm->analyser().binFrequency(1);
+    return n;
+}
+
+} // extern "C"

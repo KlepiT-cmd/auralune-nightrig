@@ -1,0 +1,16 @@
+{
+  "version": 6,
+  "configurePresets": [
+    { "name": "dev", "displayName": "Core + tests + tools", "binaryDir": "${sourceDir}/build/dev",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "NIGHTRIG_BUILD_TESTS": "ON", "NIGHTRIG_WARNINGS_AS_ERRORS": "ON" } },
+    { "name": "plugins", "displayName": "JUCE plugins (VST3/AU/CLAP/Standalone, AAX if SDK given)", "binaryDir": "${sourceDir}/build-plugins",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "NIGHTRIG_BUILD_PLUGINS": "ON", "NIGHTRIG_BUILD_TESTS": "OFF" } }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev", "configuration": "RelWithDebInfo" },
+    { "name": "plugins", "configurePreset": "plugins", "configuration": "Release" }
+  ],
+  "testPresets": [
+    { "name": "dev", "configurePreset": "dev", "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } }
+  ]
+}

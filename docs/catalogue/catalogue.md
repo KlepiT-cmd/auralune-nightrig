@@ -1,0 +1,60 @@
+# Nightrig catalogue (business agent)
+
+Source of truth for scope is CLAUDE.md §4 and §4.7. Product names follow
+**Nightrig <Name>**. Module ids are stable once released. Archetype names
+are generic (§2.1); every name marked *(proposed)* needs owner approval.
+
+## Mixing & creative effects (§4.1)
+
+| Product | Module id | Contents | Phase |
+|---|---|---|---|
+| Nightrig EQ | `nightrig.eq` | 8 bands, dynamic per band, linear phase, M/S, spectrum, masking data | 0 ✅ |
+| Nightrig Compressor | `nightrig.comp` | characters: Clean, Opto, Vari-Mu, FET-style, Bus *(proposed)* | 1 |
+| Nightrig Limiter | `nightrig.limiter` | lookahead, true-peak option (mixing use; mastering lives in Mastering Suite) | 1 |
+| Nightrig Gate | `nightrig.gate` | gate / expander, sidechain filter | 1 |
+| Nightrig De-Esser | `nightrig.deesser` | split-band / wideband | 1 |
+| Nightrig Multiband | `nightrig.multiband` | multiband compressor/expander, upward compression | 1 |
+| Nightrig Transient | `nightrig.transient` | transient shaper | 1 |
+| Nightrig Saturate | `nightrig.saturate` | tape, tube, transformer, console, bit-crush, wavefold, multiband | 1 |
+| Nightrig Echo | `nightrig.echo` | stereo/ping-pong/multitap, sync, ducking, freeze, pitch-shifted feedback | 1 |
+| Nightrig Motion | `nightrig.motion` | chorus, flanger, phaser, tremolo, vibrato, rotary, auto-pan, ensemble, ring mod | 1 |
+| Nightrig Utility | `nightrig.utility` | imager, M/S, mono-maker, polarity, gain, channel mixer, DC filter, gate utility | 1 |
+| Nightrig Tuner / Click | `nightrig.tuner`, `nightrig.click` | tuner, metronome click generator | 1 |
+| Nightrig Meter | `nightrig.meter` | LUFS, true peak, spectrum, scope, correlation, pitch display | 1 |
+| Nightrig Space | `nightrig.space` | hall, room, plate, spring, shimmer (algorithmic) | 2 |
+| Nightrig Convolve | `nightrig.convolve` | project-recorded IRs + user IR import | 2 |
+| Nightrig Pitch | `nightrig.pitch` | pitch shifter, harmoniser, formant, time-stretch, reverse, stutter, half-time, tape stop | 2 |
+| Nightrig Vocal | `nightrig.vocal` | de-plosive, breath control, doubler/ADT, vocoder, talkbox-style filter | 2 |
+| Nightrig Lab | `nightrig.lab` | spectral freeze/morph, granular cloud, resonator, comb bank, vowel filter, lo-fi (vinyl/cassette/radio), ducking toolkit, envelope follower | 2 |
+
+## Nightrig Amp (§4.2, §4.7.8)
+
+Amp heads *(all names proposed)*:
+American Tweed 57 · American Clean 65 · American Silver 72 · British Chime 63 (Class A) ·
+British Crunch 68 · British Hot-Rod 85 · Modern American High-Gain · Modern British High-Gain ·
+Boutique Clean · Boutique High-Gain · Doom Fuzz Head · Solid-State Jazz Clean · Acoustic Stage ·
+Bass Tube Head · Bass Solid-State Head · Bass Hybrid Head.
+
+Cabinets *(proposed)*: 1×12 Open, 1×12 Closed, 2×12 Open/Closed, 4×12 Straight/Slant
+(speaker characters: American Alnico, British Green-Back-style → **"British Vintage Green"**,
+British V30-style → **"British Vintage 30"** — *names need legal review, ADR 0003*), 1×15,
+Bass 4×10, 8×10, 2×10, 1×18. Mics: Dynamic, Ribbon, Condenser characters; room mic.
+
+Pedalboard: tuner, gate, compressor, clean boost, overdrives (Green Drive, Transparent Drive,
+Bluesbreak *(proposed)*), distortion, fuzzes (Silicon, Germanium, Octave *(proposed)*), EQ,
+wah (auto/MIDI/expression), volume, chorus/flanger/phaser, tremolo, delay, reverb, looper,
+octave/pitch, synth pedal. Dual-amp stereo rigs, scenes, MIDI learn, spillover.
+
+## Nightrig Drums (§4.3)
+Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
+**Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** *(proposed — generic
+stand-ins for the classic drum-machine families)*. Acoustic kits (project-recorded only): studio rock,
+vintage, jazz, metal, funk, brushes, hybrid, percussion. Sampler pads, step sequencer, grooves, 16 pads.
+
+## Owner-approved extras (§4.7) — Phases 5–6
+Nightrig Synth (subtractive/wavetable/FM, MPE), Nightrig Mono, Nightrig Pads, Nightrig Sampler,
+Nightrig Keys (piano, EP, drawbar organ), Nightrig Orchestra (strings, brass, choir), Nightrig Tune
+(pitch correction), Nightrig Split (stem separation / audio-to-MIDI, offline only), Nightrig Slice
+(loop slicer / editor), Nightrig MIDI FX (arp, chords, humanise, scale lock, strum, probability),
+bass rig expansion, AU + CLAP, content store (opt-in, ADR first), controller integration,
+Nightrig Remote (mobile/tablet companion).

@@ -1,0 +1,196 @@
+#include "TestFramework.h"
+#include "TestUtil.h"
+#include "nightrig/eq/NightrigEq.h"
+
+using namespace nightrig;
+using namespace nrtest;
+
+static constexpr double kSr = 48000.0;
+
+static double gainDbAt(eq::NightrigEq& m, double freq, int channels = 2, int block = 512) {
+    auto b = sine(channels, 48000, freq, kSr);
+    const double in = rms(b[0], 24000, 48000);
+    m.prepare(kSr, block, channels);
+    render(m, b, block);
+    return db(rms(b[0], 24000, 48000) / in);
+}
+
+TEST("eq: default state is transparent (null < -120 dB)") {
+    eq::NightrigEq m; m.prepare(kSr, 512, 2);
+    auto x = noise(2, 48000); auto y = x;
+    render(m, y, 512);
+    double err = 0; for (size_t c = 0; c < 2; ++c) for (size_t i = 0; i < x[c].size(); ++i) err = std::max(err, static_cast<double>(std::fabs(x[c][i] - y[c][i])));
+    CHECK_MSG(db(err) < -120.0, std::to_string(db(err)));
+    CHECK(m.latencySamples() == 0);
+}
+
+TEST("eq: bypass is bit-exact") {
+    eq::NightrigEq m; setParam(m, "b3.on", 1); setParam(m, "b3.gain", 12); setParam(m, "bypass", 1);
+    m.prepare(kSr, 256, 2);
+    auto x = noise(2, 9600); auto y = x;
+    render(m, y, 256);
+    CHECK(x == y);
+}
+
+TEST("eq: +6 dB bell at 1 kHz measures +6 dB; cut types attenuate") {
+    eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.freq", 1000); setParam(m, "b4.gain", 6); setParam(m, "b4.q", 1);
+    CHECK_NEAR(gainDbAt(m, 1000), 6.0, 0.05);
+    CHECK_NEAR(m.responseDb(1000, 0), 6.0, 1e-3);
+
+    eq::NightrigEq hp; setParam(hp, "b1.on", 1); setParam(hp, "b1.freq", 200); setParam(hp, "b1.slope", 3);
+    CHECK(gainDbAt(hp, 50) < -45.0);   // 2 octaves below at 48 dB/oct
+    CHECK_NEAR(gainDbAt(hp, 2000), 0.0, 0.05);
+}
+
+TEST("eq: mid/side placement only touches its component") {
+    eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.freq", 1000); setParam(m, "b4.gain", 6); setParam(m, "b4.place", 1);
+    m.prepare(kSr, 512, 2);
+    auto mid = sine(2, 48000, 1000, kSr);          // L == R  -> pure mid
+    render(m, mid, 512);
+    CHECK_NEAR(db(rms(mid[0], 24000) / (0.5 / std::sqrt(2.0))), 6.0, 0.05);
+
+    m.prepare(kSr, 512, 2);
+    auto side = sine(2, 48000, 1000, kSr);
+    for (auto& v : side[1]) v = -v;                  // L == -R -> pure side
+    render(m, side, 512);
+    CHECK_NEAR(db(rms(side[0], 24000) / (0.5 / std::sqrt(2.0))), 0.0, 0.05);
+}
+
+TEST("eq: linear phase is a pure delay when flat and reports exact latency") {
+    for (int q = 0; q < 3; ++q) {
+        eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(q));
+        m.prepare(kSr, 333, 1);
+        const int lat = m.latencySamples();
+        CHECK(lat == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(q)) / 2);
+        auto x = noise(1, 30000); auto y = x;
+        render(m, y, 333);
+        double err = 0; for (int i = lat; i < 30000; ++i) err = std::max(err, static_cast<double>(std::fabs(y[0][static_cast<size_t>(i)] - x[0][static_cast<size_t>(i - lat)])));
+        CHECK_MSG(err < 1e-5, "quality " + std::to_string(q) + " err " + std::to_string(err));
+    }
+}
+
+TEST("eq: linear phase bell matches magnitude and impulse is symmetric") {
+    eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", 2);
+    setParam(m, "b4.on", 1); setParam(m, "b4.freq", 1000); setParam(m, "b4.gain", 6); setParam(m, "b4.q", 1);
+    CHECK_NEAR(gainDbAt(m, 1000, 1), 6.0, 0.1);
+    m.prepare(kSr, 512, 1);
+    const int lat = m.latencySamples();
+    std::vector<std::vector<float>> imp(1, std::vector<float>(20000, 0.0f)); imp[0][0] = 1.0f;
+    render(m, imp, 512);
+    double asym = 0; for (int k = 1; k < 2000; ++k) asym = std::max(asym, static_cast<double>(std::fabs(imp[0][static_cast<size_t>(lat + k)] - imp[0][static_cast<size_t>(lat - k)])));
+    CHECK_MSG(asym < 1e-5, std::to_string(asym));
+}
+
+TEST("eq: dynamic band reduces only when the band is loud") {
+    auto run = [](float amp) {
+        eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.freq", 1000); setParam(m, "b4.gain", 0);
+        setParam(m, "b4.dyn", 1); setParam(m, "b4.dyn.thr", -30); setParam(m, "b4.dyn.range", -6); setParam(m, "b4.dyn.ratio", 20);
+        m.prepare(kSr, 512, 1);
+        auto b = sine(1, 48000, 1000, kSr, amp);
+        const double in = rms(b[0], 24000);
+        render(m, b, 512);
+        return db(rms(b[0], 24000) / in);
+    };
+    CHECK_NEAR(run(0.5f), -6.0, 0.3);   // loud: full range
+    CHECK_NEAR(run(0.005f), 0.0, 0.05); // -46 dBFS: untouched
+}
+
+TEST("eq: external sidechain drives the dynamic band") {
+    eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.freq", 1000);
+    setParam(m, "b4.dyn", 1); setParam(m, "b4.dyn.thr", -30); setParam(m, "b4.dyn.range", -6); setParam(m, "b4.dyn.ratio", 20); setParam(m, "b4.dyn.src", 1);
+    m.prepare(kSr, 512, 1);
+    auto main = sine(1, 48000, 1000, kSr, 0.01f);
+    auto sc = sine(1, 48000, 1000, kSr, 0.5f);
+    const double in = rms(main[0], 24000);
+    render(m, main, 512, &sc);
+    CHECK_NEAR(db(rms(main[0], 24000) / in), -6.0, 0.3);
+}
+
+TEST("eq: delta mode with a flat EQ outputs silence") {
+    eq::NightrigEq m; setParam(m, "delta", 1); m.prepare(kSr, 512, 2);
+    auto b = noise(2, 24000);
+    render(m, b, 512);
+    CHECK(rms(b[0]) < 1e-6);
+}
+
+TEST("eq: loudness match levels a +12 dB shelf back to the input level") {
+    eq::NightrigEq m; setParam(m, "b2.on", 1); setParam(m, "b2.freq", 20000); setParam(m, "b2.gain", 12); setParam(m, "b2.type", 1);
+    setParam(m, "match", 1);
+    m.prepare(kSr, 512, 1);
+    auto b = sine(1, 96000, 1000, kSr, 0.1f);
+    const double in = rms(b[0], 72000);
+    render(m, b, 512);
+    CHECK_NEAR(db(rms(b[0], 72000) / in), 0.0, 0.3);
+}
+
+TEST("eq: NaN/Inf input never escapes; denormals flushed") {
+    eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.gain", 12); m.prepare(kSr, 64, 2);
+    auto b = noise(2, 4096);
+    b[0][100] = std::numeric_limits<float>::quiet_NaN(); b[1][200] = std::numeric_limits<float>::infinity(); b[0][300] = 1e-40f;
+    render(m, b, 64);
+    bool finite = true; for (auto& c : b) for (float v : c) finite &= std::isfinite(v);
+    CHECK(finite);
+}
+
+TEST("eq: switching a +12 dB band on is click-free") {
+    eq::NightrigEq m; setParam(m, "b4.freq", 1000); setParam(m, "b4.gain", 12); setParam(m, "b4.q", 0.7f);
+    m.prepare(kSr, 128, 1);
+    auto b = sine(1, 48000, 200, kSr, 0.25f);
+    std::vector<float*> p(1);
+    for (int pos = 0; pos < 48000; pos += 128) {
+        if (pos == 24064) setParam(m, "b4.on", 1);
+        p[0] = b[0].data() + pos;
+        ProcessContext ctx; ctx.channels = p.data(); ctx.numChannels = 1; ctx.numSamples = 128;
+        m.process(ctx);
+    }
+    double maxStep = 0, steadyStep = 0;
+    for (int i = 1; i < 48000; ++i) {
+        const double d = std::fabs(b[0][static_cast<size_t>(i)] - b[0][static_cast<size_t>(i - 1)]);
+        if (i > 30000) steadyStep = std::max(steadyStep, d);
+        maxStep = std::max(maxStep, d);
+    }
+    CHECK_MSG(maxStep <= steadyStep * 1.25, std::to_string(maxStep) + " vs steady " + std::to_string(steadyStep));
+}
+
+TEST("eq: minimum <-> linear switch updates latency and stays finite") {
+    eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.gain", 6);
+    m.prepare(kSr, 256, 2);
+    auto b = noise(2, 48000);
+    render(m, b, 256);
+    CHECK(m.latencySamples() == 0);
+    setParam(m, "eq.phase", 1);
+    auto c = noise(2, 48000);
+    render(m, c, 256);
+    CHECK(m.latencySamples() == eq::kLinearBlock + 2048);
+    CHECK(m.activePhase() == eq::Phase::Linear);
+    setParam(m, "eq.phase", 0);
+    render(m, c, 256);
+    CHECK(m.latencySamples() == 0);
+    bool finite = true; for (auto& ch : c) for (float v : ch) finite &= std::isfinite(v);
+    CHECK(finite);
+}
+
+TEST("eq: deterministic — same input + state + block size gives bit-identical output") {
+    auto once = [] {
+        eq::NightrigEq m; setParam(m, "b3.on", 1); setParam(m, "b3.gain", 5); setParam(m, "b6.on", 1); setParam(m, "b6.dyn", 1);
+        m.prepare(kSr, 480, 2);
+        auto b = noise(2, 48000, 99);
+        render(m, b, 480);
+        return b;
+    };
+    CHECK(once() == once());
+}
+
+TEST("eq: 44.1-192 kHz, blocks 16-8192, mono/stereo all stable") {
+    for (double sr : { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 })
+        for (int block : { 16, 32, 1024, 8192 })
+            for (int ch : { 1, 2 })
+                for (int phase : { 0, 1 }) {
+                    eq::NightrigEq m; setParam(m, "b4.on", 1); setParam(m, "b4.gain", 9); setParam(m, "b8.on", 1); setParam(m, "eq.phase", static_cast<float>(phase));
+                    m.prepare(sr, block, ch);
+                    auto b = noise(ch, 16384);
+                    render(m, b, block);
+                    bool ok = true; for (auto& c : b) for (float v : c) ok &= std::isfinite(v) && std::fabs(v) < 8.0f;
+                    CHECK_MSG(ok, "sr " + std::to_string(sr) + " block " + std::to_string(block));
+                }
+}

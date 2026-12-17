@@ -1,0 +1,21 @@
+build/
+build-*/
+out/
+cmake-build-*/
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+# Never commit SDKs, signing material or large renders (CLAUDE.md §2.4, §8)
+sdks/
+**/AAX_SDK*/
+**/aax-sdk*/
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+*.wraptool*
+golden-renders/
+*.wav
+!content/**/*.wav

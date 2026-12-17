@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ip-guard:
+    name: IP / content guard (CLAUDE.md §2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ip_guard.py
+
+  core:
+    name: Core + tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset dev
+      - name: Build
+        run: cmake --build --preset dev --parallel
+      - name: Test
+        run: ctest --preset dev
+      - name: CPU benchmark (recorded in job log for the PR)
+        shell: bash
+        run: |
+          bin=$(find build/dev -type f \( -name nightrig-bench -o -name nightrig-bench.exe \) | head -1)
+          "$bin"
+
+  plugins:
+    name: Plugins + pluginval (${{ matrix.os }})
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            pluginval: https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+            bin: pluginval.app/Contents/MacOS/pluginval
+          - os: windows-latest
+            pluginval: https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+            bin: pluginval.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (VST3, CLAP, Standalone, AU on macOS; AAX is built on the owner's machine only)
+        run: cmake --preset plugins
+      - name: Build
+        run: cmake --build --preset plugins --parallel
+      - name: Fetch pluginval
+        shell: bash
+        run: |
+          curl -L -o pluginval.zip "${{ matrix.pluginval }}"
+          7z x pluginval.zip -opv > /dev/null
+      - name: pluginval (strictness 8)
+        shell: bash
+        run: scripts/run-pluginval.sh build-plugins "pv/${{ matrix.bin }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightrig-plugins-${{ matrix.os }}
+          path: |
+            build-plugins/**/VST3/**
+            build-plugins/**/CLAP/**
+            build-plugins/**/AU/**
+          retention-days: 7
