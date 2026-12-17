@@ -3,7 +3,7 @@
 | # | Title | Status |
 |---|---|---|
 | [0001](0001-foundations.md) | Foundations: core/wrapper split, state format, testing | Accepted |
-| [0002](0002-juce-licence.md) | JUCE licence for shipped binaries | Proposed — **owner decision needed** |
-| [0003](0003-trademark-domain-clearance.md) | "Auralune" / "Nightrig" trademark & domain clearance | Proposed — business task open |
+| [0002](0002-juce-licence.md) | JUCE licence for shipped binaries | No commercial licence (decided); AGPL vs replace JUCE still open |
+| [0003](0003-trademark-domain-clearance.md) | "Auralune" / "Nightrig" trademark & domain clearance | Decided: no registration, no search |
 
 Template: Context · Decision · Consequences · Status · Date · Decided by.

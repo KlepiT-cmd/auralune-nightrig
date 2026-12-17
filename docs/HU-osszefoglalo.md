@@ -11,9 +11,9 @@
 - **Dokumentáció:** ADR-ek, licencnyilvántartás, teszttervek, DSP jegyzetek, felhasználói kézikönyv, roadmap, katalógus, 21 issue elfogadási kritériumokkal, PR sablon, CI (Linux/macOS/Windows + pluginval + IP-őr).
 
 ## Tulajdonosi döntést igényel
-1. **JUCE licenc** (ADR 0002) — bináris terjesztés előtt kereskedelmi licenc javasolt.
-2. **Védjegy/domain ellenőrzés** (ADR 0003) — nyilvános kiadás előtt.
-3. **Amp/pedál/dob archetípus nevek** (katalógus) — mind javaslat, jóváhagyás kell.
+1. **JUCE:** nincs kereskedelmi licenc (eldöntve, ADR 0002). Még nyitott: AGPLv3 alatt nyílt forráskódúvá tesszük a pluginokat, vagy lecseréljük a JUCE-t a wrapperekben.
+2. **Védjegy:** nincs bejegyzés és nincs ellenőrzés (eldöntve, ADR 0003).
+3. **Amp-, láda- és dobarchetípus-nevek** (katalógus): mind javaslat, a jóváhagyásod kell hozzájuk.
 
 ## Következő lépések
 GitHub repo + branch protection → CI zöld macOS/Windows alatt → AU/auval és AAX build a saját gépen → host-mátrix (Phase 0 riport) → Phase 1 (dinamika, szaturáció, delay, moduláció, utility, mérők).

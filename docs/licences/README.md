@@ -9,7 +9,7 @@ in CI: each audio file needs a sibling `<file>.licence.md`.
 
 | Dependency | Version | Licence | Used in | Shipped? | Status |
 |---|---|---|---|---|---|
-| JUCE | 8.0.6 | AGPLv3 **or** JUCE 8 commercial EULA | `wrappers/juce`, `ui/juce` | yes (plugins) | ⚠️ commercial tier needed — see ADR 0002 |
+| JUCE | 8.0.6 | AGPLv3 **or** JUCE 8 commercial EULA | `wrappers/juce`, `ui/juce` | yes (plugins) | ⚠️ no commercial licence (owner decision): distributed binaries = AGPLv3. See ADR 0002 |
 | VST3 SDK (via JUCE) | bundled with JUCE | MIT from VST 3.8 (earlier: GPLv3 / Steinberg proprietary) | VST3 wrapper | yes | verify bundled version per JUCE update |
 | CLAP SDK (via clap-juce-extensions) | latest | MIT | CLAP wrapper | yes | ok |
 | clap-juce-extensions | main (pin a commit before release) | MIT | CLAP wrapper | yes | ok — pin commit |

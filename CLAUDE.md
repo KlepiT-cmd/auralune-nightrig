@@ -61,8 +61,8 @@ samples, impulse responses or artwork from Avid, Image-Line or anyone else.
    development/testing. AAX SDK, certificates and PACE/iLok
    material are never committed. Never claim AAX/Pro Tools compatibility
    until actually built and tested in Pro Tools.
-5. **Trademark/domain check** for "Auralune" and "Nightrig" in audio
-   software is a business-agent task before any public release (ADR).
+5. **Trademark/domain check:** dropped by owner decision 2026-12-17
+   (ADR 0003). No registration and no clearance search. Accepted risk.
 
 ## 3. Team of agents
 
@@ -266,7 +266,9 @@ features are not duplicated without a business-agent issue explaining why.
   sidechain) buses; amp/drums tested at 32-sample buffers for feel.
 - **Dependencies**: minimal, licence-recorded in `docs/licences/`; no GPL
   code in shipped binaries unless the owner approves a licensing ADR.
-  JUCE licence obligations tracked by the business agent.
+  JUCE: the owner decided on 2026-12-17 not to buy a commercial licence
+  (ADR 0002). Distributed JUCE binaries would therefore be AGPLv3. Still
+  open: whether to open-source the plugins (AGPL) or replace JUCE in the wrappers.
 
 ## 7. DSP quality rules
 
@@ -311,7 +313,7 @@ features are not duplicated without a business-agent issue explaining why.
   matrix completion, content store, controller integration, mobile
   companion.
 - **Phase 7 — Polish & release**: preset library, manuals, installers,
-  licensing ADR, trademark/domain clearance, beta with the owner.
+  licensing ADR, beta with the owner.
 
 Each phase ends with a tester-signed host-matrix report. No phase starts
 while the previous phase has open blocking bugs, unless the owner says so.

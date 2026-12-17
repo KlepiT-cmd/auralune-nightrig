@@ -12,13 +12,14 @@ the previous one has open blocking bugs (unless the owner says so).
 | 4 — Nightrig Drums | synth engine + sequencer; then acoustic kits (recording/licensing first), sampler, groove library | planned | to write |
 | 5 — Instruments | flagship synth, mono synth, pad machine, sampler, keys & orchestral, MIDI effects, loop slicer / audio editor | planned (owner-approved extras) | to write |
 | 6 — Intelligence & ecosystem | pitch correction, stem separation / audio-to-MIDI (licence review first), bass rig expansion, AU/CLAP host matrix, content store (ADR first), controller integration, mobile companion | planned (owner-approved extras) | to write |
-| 7 — Polish & release | preset library, manuals, installers, licensing ADR, trademark/domain clearance, beta with the owner | planned | NR-0009, NR-0010 |
+| 7 — Polish & release | preset library, manuals, installers, licensing ADR, beta with the owner | planned | NR-0009 |
 
 ## Phase 0 — current state (2026-12-17)
 - ✅ Core library, state format, Nightrig EQ, native ABI, render/bench tools — 33 tests green on Linux.
 - ✅ VST3, CLAP and Standalone build; **pluginval strictness 8: SUCCESS** (Linux VST3, local).
 - ⏳ CI on macOS/Windows (needs the GitHub remote), AU/auval (macOS), AAX (owner machine + SDK), host matrix.
-- ⚠️ Owner decisions pending: JUCE licence (ADR 0002), trademark clearance (ADR 0003).
+- Owner decisions 2026-12-17: no commercial JUCE licence (ADR 0002), no trademark registration/search (ADR 0003).
+- ⚠️ Still open: AGPL open-source release vs replacing JUCE in the wrappers; archetype names (catalogue).
 
 ## Phase 1 order (proposed)
 1. NR-0017 modulation system and NR-0018 preset browser (shared platform used by everything else)

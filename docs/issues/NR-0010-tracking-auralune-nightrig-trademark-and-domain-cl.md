@@ -1,7 +1,7 @@
 # NR-0010 — Tracking: 'Auralune' / 'Nightrig' trademark and domain clearance
 
 - **Phase:** 0
-- **Status:** open
+- **Status:** closed: won't do (owner decision 2026-12-17, ADR 0003)
 - **Owner:** business · tester verifies
 
 ## Context / scope

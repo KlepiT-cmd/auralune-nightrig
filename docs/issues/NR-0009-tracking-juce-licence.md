@@ -1,7 +1,7 @@
 # NR-0009 — Tracking: JUCE licence
 
 - **Phase:** 0
-- **Status:** open — owner decision
+- **Status:** partly decided: no commercial licence; AGPL vs replace JUCE still open
 - **Owner:** business · tester verifies
 
 ## Context / scope

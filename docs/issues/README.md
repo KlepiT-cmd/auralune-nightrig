@@ -12,8 +12,8 @@ Mirrored to GitHub issues once a remote exists. Status: ready · in-progress · 
 | [NR-0006](NR-0006-native-auralune-studio-module-abi.md) | Native Auralune Studio module ABI | 0 | done-pending-verification |
 | [NR-0007](NR-0007-design-system-and-accessible-ui.md) | Design system and accessible UI | 0 | in-progress |
 | [NR-0008](NR-0008-pluginval-and-host-smoke-test.md) | pluginval and host smoke test | 0 | in-progress |
-| [NR-0009](NR-0009-tracking-juce-licence.md) | Tracking: JUCE licence | 0 | open — owner decision |
-| [NR-0010](NR-0010-tracking-auralune-nightrig-trademark-and-domain-cl.md) | Tracking: 'Auralune' / 'Nightrig' trademark and domain clearance | 0 | open |
+| [NR-0009](NR-0009-tracking-juce-licence.md) | Tracking: JUCE licence | 0 | partly decided: AGPL vs replace JUCE open |
+| [NR-0010](NR-0010-tracking-auralune-nightrig-trademark-and-domain-cl.md) | Tracking: 'Auralune' / 'Nightrig' trademark and domain clearance | 0 | closed: won't do |
 | [NR-0011](NR-0011-dynamics-set.md) | Dynamics set | 1 | ready |
 | [NR-0012](NR-0012-saturation-distortion-set.md) | Saturation / distortion set | 1 | ready |
 | [NR-0013](NR-0013-delay.md) | Delay | 1 | ready |
