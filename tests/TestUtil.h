@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "nightrig/core/Module.h"
 #include "nightrig/core/Platform.h"
 #include <cmath>

@@ -1,6 +1,7 @@
 // Golden-render regression (CLAUDE.md §8). Stores a compact, platform-tolerant
 // fingerprint (RMS per 1024-sample window, per channel) of reference renders.
 // Regenerate deliberately with: NIGHTRIG_UPDATE_GOLDEN=1 ctest -R golden
+#include <algorithm>
 #include "TestFramework.h"
 #include "TestUtil.h"
 #include "nightrig/eq/NightrigEq.h"
