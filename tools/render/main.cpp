@@ -2,6 +2,7 @@
 //   nightrig-render --module nightrig.eq --in in.wav --out out.wav
 //                   [--state preset.nrpreset] [--set b3.on=1 --set b3.gain=6]
 //                   [--block 512] [--hash] [--list] [--params]
+#include <algorithm>
 #include "Wav.h"
 #include "nightrig/core/Version.h"
 #include "nightrig/modules/Registry.h"
