@@ -23,6 +23,12 @@ if(TARGET nightrig_native)
     add_executable(nightrig_native_tests TestMain.cpp test_native.cpp)
     target_link_libraries(nightrig_native_tests PRIVATE nightrig_native)
     add_test(NAME native_abi COMMAND nightrig_native_tests)
+    if(WIN32)
+        # Windows finds DLLs next to the .exe only; without this the test cannot start
+        # (a "DLL not found" dialog blocks it until the CI job times out).
+        add_custom_command(TARGET nightrig_native_tests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:nightrig_native> $<TARGET_FILE_DIR:nightrig_native_tests>)
+    endif()
 endif()
 
 # End-to-end: the CLI renders with every factory preset.
