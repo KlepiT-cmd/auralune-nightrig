@@ -195,3 +195,31 @@ TEST("eq: 44.1-192 kHz, blocks 16-8192, mono/stereo all stable") {
                     CHECK_MSG(ok, "sr " + std::to_string(sr) + " block " + std::to_string(block));
                 }
 }
+
+// NR-H1: a quality change in linear phase must move the wet kernel, the dry
+// (bypass/delta) delay and the reported latency together — 0 samples apart in
+// all six directions.
+TEST("eq: linear-phase quality switch keeps wet, dry and reported latency aligned (NR-H1)") {
+    const int qs[3] = { 0, 1, 2 };
+    for (int from : qs) for (int to : qs) {
+        if (from == to) continue;
+        for (int bypass = 0; bypass < 2; ++bypass) {
+            const std::string tag = std::to_string(from) + "->" + std::to_string(to) + (bypass ? " bypass" : " wet");
+            eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(from));
+            m.prepare(kSr, 256, 1);
+            Buffer silence(1, std::vector<float>(9600, 0.0f));
+            render(m, silence, 256);
+            CHECK(m.latencySamples() == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(from)) / 2);
+            setParam(m, "quality", static_cast<float>(to));
+            if (bypass) setParam(m, "bypass", 1);
+            render(m, silence, 256); // fade out, swap kernel + dry delay + latency, fade in
+            const int lat = m.latencySamples();
+            CHECK_MSG(lat == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(to)) / 2, tag + " lat " + std::to_string(lat));
+            Buffer imp(1, std::vector<float>(12000, 0.0f)); imp[0][0] = 1.0f;
+            render(m, imp, 256);
+            int peak = 0; for (int i = 1; i < 12000; ++i) if (std::fabs(imp[0][static_cast<size_t>(i)]) > std::fabs(imp[0][static_cast<size_t>(peak)])) peak = i;
+            CHECK_MSG(peak == lat, tag + " impulse at " + std::to_string(peak) + ", reported " + std::to_string(lat));
+            CHECK_MSG(std::fabs(imp[0][static_cast<size_t>(peak)] - 1.0f) < 1e-3, tag + " peak " + std::to_string(imp[0][static_cast<size_t>(peak)]));
+        }
+    }
+}

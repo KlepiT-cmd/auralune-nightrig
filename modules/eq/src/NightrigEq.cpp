@@ -230,31 +230,48 @@ bool NightrigEq::updateNonRealtime() {
 }
 
 // RT: take a freshly designed kernel and run the click-free mode-switch state machine.
+// A kernel of a different length (quality change in linear phase) changes the
+// latency, so it is never swapped in while audible: the wet path fades out,
+// then the kernel, the dry-path delay and the reported latency change together
+// in the same silent block (NR-H1).
+void NightrigEq::installKernel(int set, bool crossfade) noexcept {
+    for (int c = 0; c < channels_; ++c) conv_[static_cast<size_t>(c)].setKernel(&slots_[static_cast<size_t>(set)][static_cast<size_t>(c)], crossfade);
+    prevSet_.store(crossfade ? activeSet_.load() : -1, std::memory_order_release);
+    activeSet_.store(set, std::memory_order_release);
+    pendingSet_.store(-1, std::memory_order_release);
+}
+
 void NightrigEq::consumeKernelAndSwitch() noexcept {
     if (prevSet_.load(std::memory_order_relaxed) != -1 && !conv_[0].isCrossfading())
         prevSet_.store(-1, std::memory_order_release);
 
-    const int pending = pendingSet_.load(std::memory_order_acquire);
+    int pending = pendingSet_.load(std::memory_order_acquire);
     if (pending != -1) {
         const auto* cur = conv_[0].kernel();
         const int newLen = slots_[static_cast<size_t>(pending)][0].kernelLength;
-        const bool fade = activePhase_ == Phase::Linear && cur && cur->kernelLength == newLen;
-        for (int c = 0; c < channels_; ++c) conv_[static_cast<size_t>(c)].setKernel(&slots_[static_cast<size_t>(pending)][static_cast<size_t>(c)], fade);
-        prevSet_.store(fade ? activeSet_.load() : -1, std::memory_order_release);
-        activeSet_.store(pending, std::memory_order_release);
-        pendingSet_.store(-1, std::memory_order_release);
+        const bool lengthChange = activePhase_ == Phase::Linear && cur && cur->kernelLength != newLen;
+        if (!lengthChange) {
+            installKernel(pending, activePhase_ == Phase::Linear && cur != nullptr);
+            pending = -1;
+        } // else: deferred until the wet path is silent (below)
     }
+    const bool deferred = pending != -1;
 
     const auto desired = static_cast<Phase>(params_.getInt(idxPhase));
     const int desiredLen = linearKernelLength(static_cast<QualityMode>(params_.getInt(idxQuality)));
     const auto* k = conv_[0].kernel();
-    const bool lengthMismatch = desired == Phase::Linear && (!k || k->kernelLength != desiredLen);
-    const bool needSwitch = desired != activePhase_ || (activePhase_ == Phase::Linear && lengthMismatch);
+    bool lengthMismatch = desired == Phase::Linear && (!k || k->kernelLength != desiredLen);
+    const bool needSwitch = desired != activePhase_ || (activePhase_ == Phase::Linear && (lengthMismatch || deferred));
 
     if (!needSwitch) { switchFade_.setTarget(1.0f); return; }
     switchFade_.setTarget(0.0f);
     if (switchFade_.isSmoothing() || switchFade_.current() > 0.0f) return;
     // Silent now: switch.
+    if (deferred) {
+        installKernel(pending, false);
+        k = conv_[0].kernel();
+        lengthMismatch = desired == Phase::Linear && (!k || k->kernelLength != desiredLen);
+    }
     if (desired == Phase::Linear) {
         if (lengthMismatch) return; // wait for the right kernel (designed on the non-RT thread)
         for (int c = 0; c < channels_; ++c) conv_[static_cast<size_t>(c)].reset();
@@ -292,8 +309,8 @@ void NightrigEq::process(ProcessContext& ctx) noexcept {
 
 void NightrigEq::processChunk(float* const* ch, int nch, int n, const float* const* sc, int nsc) noexcept {
     for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n);
+    consumeKernelAndSwitch(); // before captureDry: a latency change applies to dry and wet in the same block
     output_.captureDry(ch, nch, n);
-    consumeKernelAndSwitch();
 
     const int analyserMode = params_.getInt(idxAnalyser);
     auto pushAnalyser = [&] {

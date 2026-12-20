@@ -91,6 +91,7 @@ private:
     BandDesign designBand(int b, float freq, float gainDb, float q, FilterType type, int slope) const noexcept;
     BandDesign designBandFromParams(int b) const noexcept;
     void consumeKernelAndSwitch() noexcept;
+    void installKernel(int set, bool crossfade) noexcept;
     void designKernel(int channel, int length, KernelSpectra& slot);
 
     ParameterStore params_;
