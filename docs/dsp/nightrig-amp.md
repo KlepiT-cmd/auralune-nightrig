@@ -51,9 +51,11 @@ only slowly, and a −6 dBFS tone at 5–10 kHz is far above what a guitar produ
 therefore uses amplifier limits: 1 kHz −55 / −65 / −80 dBc and 5 kHz −40 / −48 / −60 dBc (Eco / Normal / Ultra).
 Not recorded yet: 15 kHz, the sweep, other drive settings, 44.1 and 96 kHz.
 
+The pedals around the head are described in [nightrig-pedals.md](nightrig-pedals.md).
+
 ## Latency and CPU
 Latency at 48 kHz: 37 / 39 / 40 samples (Eco / Normal / Ultra), about 0.8 ms. CPU on the CI-class Linux
 machine, one core, block 256: Eco 2.6–4.2 %, Normal 3.9–7.3 %, Ultra 6.3–11.4 % (`nightrig-bench nightrig.amp`).
 
 ## Not in this version
-Pedalboard, dual amp, dual microphone, bass heads, NAM captures, tuner, scenes, MIDI learn.
+Dual amp, dual microphone, bass heads, NAM captures, tuner, scenes, MIDI learn.

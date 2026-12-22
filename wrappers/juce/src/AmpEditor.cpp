@@ -76,6 +76,49 @@ void CaptionedKnob::resized() {
 }
 
 // ---------------------------------------------------------------------------
+PedalPanel::PedalPanel(NightrigProcessor& p, ui::NightrigLookAndFeel& lnf, const juce::String& name, const char* onId, const char* typeId,
+                       std::initializer_list<Knob> knobs, juce::Colour accent) : lnf_(lnf), accent_(accent) {
+    on_.setButtonText(name); on_.setTitle(name + " on");
+    addAndMakeVisible(on_);
+    onAtt_ = std::make_unique<juce::ButtonParameterAttachment>(*p.parameterFor(onId), on_, &p.undoManager());
+    on_.onStateChange = [this] { repaint(); };
+    if (typeId != nullptr) {
+        auto* param = p.parameterFor(typeId);
+        type_.addItemList(param->getAllValueStrings(), 1);
+        type_.setTitle(param->getName(64));
+        addAndMakeVisible(type_);
+        typeAtt_ = std::make_unique<juce::ComboBoxParameterAttachment>(*param, type_, &p.undoManager());
+    }
+    for (const auto& k : knobs) {
+        knobs_.push_back(std::make_unique<CaptionedKnob>(p, k.id, k.caption));
+        knobs_.back()->setAccessibleName(p.parameterFor(k.id)->getName(64));
+        addAndMakeVisible(*knobs_.back());
+    }
+}
+
+void PedalPanel::paint(juce::Graphics& g) {
+    const auto& p = lnf_.palette();
+    const bool on = on_.getToggleState();
+    const auto r = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(col(p.surface)); g.fillRoundedRectangle(r, ui::kCornerRadius);
+    if (on) {
+        g.setGradientFill(juce::ColourGradient(accent_.withAlpha(0.28f), 0.0f, r.getY(), accent_.withAlpha(0.03f), 0.0f, r.getBottom(), false));
+        g.fillRoundedRectangle(r, ui::kCornerRadius);
+    }
+    g.setColour(on ? accent_ : col(p.outline)); g.drawRoundedRectangle(r, ui::kCornerRadius, on ? 1.6f : 1.0f);
+}
+
+void PedalPanel::resized() {
+    auto r = getLocalBounds().reduced(5, 5);
+    on_.setBounds(r.removeFromTop(24));
+    auto selector = r.removeFromTop(26);
+    if (type_.isVisible()) type_.setBounds(selector.reduced(3, 1));
+    r.removeFromTop(2);
+    const int w = r.getWidth() / juce::jmax(1, numKnobs());
+    for (auto& k : knobs_) k->setBounds(r.removeFromLeft(w));
+}
+
+// ---------------------------------------------------------------------------
 void LevelMeter::push(float peak) {
     const float db = juce::Decibels::gainToDecibels(peak, -90.0f);
     levelDb_ = juce::jmax(db, levelDb_ - 2.5f);
@@ -129,6 +172,17 @@ AmpEditor::AmpEditor(NightrigProcessor& p)
     knob(sag_, "amp.sag", "Sag"); knob(bias_, "amp.bias", "Bias");
     knob(micPos_, "cab.position", "Mic Position"); knob(micDist_, "cab.distance", "Mic Distance"); knob(room_, "cab.room", "Room");
     knob(outGain_, "out.gain", "Level");
+
+    const auto pedal = [&](const char* name, const char* on, const char* type, std::initializer_list<PedalPanel::Knob> k, uint32_t accent) {
+        pedals_.push_back(std::make_unique<PedalPanel>(p, lnf_, name, on, type, k, col(accent)));
+        content_.addAndMakeVisible(*pedals_.back());
+    };
+    pedal("Compressor", "comp.on", nullptr, { { "comp.sustain", "Sustain" }, { "comp.level", "Level" } }, 0xFF8FB8DEu);
+    pedal("Wah", "wah.on", "wah.mode", { { "wah.position", "Position" }, { "wah.sense", "Sense" } }, 0xFFE0C068u);
+    pedal("Drive", "drive.on", "drive.type", { { "drive.gain", "Drive" }, { "drive.tone", "Tone" }, { "drive.level", "Level" } }, 0xFFE08A5Bu);
+    pedal("Modulation", "mod.on", "mod.type", { { "mod.rate", "Rate" }, { "mod.depth", "Depth" }, { "mod.mix", "Mix" } }, 0xFFB08BE8u);
+    pedal("Delay", "delay.on", "delay.mode", { { "delay.time", "Time" }, { "delay.feedback", "Repeats" }, { "delay.tone", "Tone" }, { "delay.mix", "Mix" } }, 0xFF5FC9A8u);
+    pedal("Reverb", "reverb.on", "reverb.type", { { "reverb.decay", "Decay" }, { "reverb.tone", "Tone" }, { "reverb.mix", "Mix" } }, 0xFF6FA8FFu);
 
     addCombo(source_, "in.source"); addCombo(quality_, "quality"); addCombo(cab_, "cab.type"); addCombo(mic_, "cab.mic");
     addToggle(bright_, "amp.bright", "Bright"); addToggle(cabOn_, "cab.on", "On");
@@ -343,6 +397,12 @@ void AmpEditor::layoutContent() {
     mic_.setBounds(508, top + 44, 100, 24); loadIr_.setBounds(612, top + 44, 102, 24); cabOn_.setBounds(508, top + 72, 60, 24);
     micPos_->setBounds(718, top - 6, 72, height - 8); micDist_->setBounds(790, top - 6, 72, height - 8); room_->setBounds(862, top - 6, 60, height - 8);
     outGain_->setBounds(940, top - 6, 66, height - 8); outMeter_.setBounds(1006, top, 12, height - 14);
+    int px = 12;
+    for (size_t i = 0; i < pedals_.size(); ++i) {
+        const int w = 13 + 52 * pedals_[i]->numKnobs();
+        pedals_[i]->setBounds(px, 622, w, 142);
+        px += w + (i == 2 ? 24 : 7); // a wider gap marks where the amplifier sits
+    }
     contrast_.setBounds(12, kHeight - 32, 122, 24);
     latency_.setBounds(kWidth - 232, kHeight - 32, 220, 22);
 }
@@ -422,6 +482,9 @@ void AmpEditor::paintContent(juce::Graphics& g) {
     paintPanel(g, { 330, 444, 164, 152 }, "POWER AMP");
     paintPanel(g, { 500, 444, 428, 152 }, "CABINET");
     paintPanel(g, { 934, 444, 94, 152 }, "OUTPUT");
+    g.setColour(col(p.textDim)); g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    g.drawText("PEDALS BEFORE THE AMP", 14, 603, 300, 16, juce::Justification::centredLeft);
+    g.drawText("EFFECTS AFTER THE CABINET", pedals_[3]->getX() + 2, 603, 300, 16, juce::Justification::centredLeft);
 }
 
 } // namespace nightrig::juce_wrapper

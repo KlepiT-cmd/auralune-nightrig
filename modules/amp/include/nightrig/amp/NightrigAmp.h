@@ -8,6 +8,7 @@
 #include "nightrig/core/Platform.h"
 #include "nightrig/core/Smoother.h"
 #include "nightrig/core/ZeroLatencyConvolver.h"
+#include "nightrig/pedals/SpacePedals.h"
 
 #include <array>
 #include <atomic>
@@ -39,7 +40,7 @@ public:
     void reset() noexcept override;
     void process(ProcessContext& ctx) noexcept override;
     int latencySamples() const noexcept override { return latency_.load(std::memory_order_acquire); }
-    double tailSeconds() const noexcept override { return 0.15; }
+    double tailSeconds() const noexcept override;
     bool updateNonRealtime() override;
 
     /** Non-RT: provide the impulse response used by the "User IR" cabinet. */
@@ -59,10 +60,15 @@ private:
     struct Index {
         int head, mode, bright, sag, bias, inGain, inSource, gate, cabOn, cab, mic, micPos, micDist, room, outGain,
             quality, bypass, delta, match;
+        int compOn, compSustain, compLevel, wahOn, wahMode, wahPosition, wahSense, driveOn, driveType, driveGain, driveTone, driveLevel,
+            modOn, modType, modRate, modDepth, modMix, delayOn, delayTime, delayFeedback, delayTone, delayMix, delayMode,
+            reverbOn, reverbType, reverbDecay, reverbTone, reverbMix;
         std::array<int, kNumKnobs> knobs;
     };
     void processChunk(float* const* ch, int nch, int n) noexcept;
     void updateSelection() noexcept;
+    DriveSettings driveSettings() const noexcept;
+    void processSpace(float* const* ch, int nch, int n) noexcept;
     void consumeKernels() noexcept;
     float gateGain(float level) noexcept;
 
@@ -80,6 +86,14 @@ private:
     std::vector<double> in_, driven_;
     std::vector<float> mono_;
     std::array<std::vector<float>, 2> wet_;
+
+    // Pedalboard: compressor and wah before the head (the drive sits in engine_), the rest after the cabinet
+    pedals::Compressor comp_;
+    pedals::Wah wah_;
+    pedals::Modulation mod_;
+    pedals::Delay delay_;
+    pedals::Reverb reverb_;
+    std::atomic<bool> delayRinging_{ false }, reverbRinging_{ false }; // switched off but still audible
 
     // Noise gate
     float gateEnv_ = 0.0f, gateGain_ = 1.0f, gateRelease_ = 0.0f, gateOpenRate_ = 0.0f, gateCloseRate_ = 0.0f;

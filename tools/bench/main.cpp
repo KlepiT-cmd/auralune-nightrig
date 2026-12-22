@@ -9,9 +9,9 @@
 using namespace nightrig;
 
 // Amp: every head on its last (highest-gain) channel, cabinet and room on.
-static int benchAmp() {
+static int benchAmp(bool pedals) {
     const double sr = 48000.0; const int block = 256, seconds = 4, total = static_cast<int>(sr) * seconds;
-    std::printf("module nightrig.amp, %d s @ 48 kHz, block %d\n%-28s %-8s %10s %10s\n", seconds, block, "head", "quality", "CPU %", "latency");
+    std::printf("module nightrig.amp%s, %d s @ 48 kHz, block %d\n%-28s %-8s %10s %10s\n", pedals ? " + all pedals" : "", seconds, block, "head", "quality", "CPU %", "latency");
     const char* qn[] = { "Eco", "Normal", "Ultra" };
     const int heads = static_cast<int>(createModule("nightrig.amp")->params().spec(createModule("nightrig.amp")->params().indexOf("amp.head")).choices.size());
     for (int h = 0; h < heads; ++h)
@@ -19,6 +19,7 @@ static int benchAmp() {
             auto m = createModule("nightrig.amp");
             auto& p = m->params();
             p.set(p.indexOf("amp.head"), static_cast<float>(h)); p.set(p.indexOf("amp.mode"), 2); p.set(p.indexOf("quality"), static_cast<float>(q));
+            if (pedals) for (const char* s : { "comp.on", "wah.on", "drive.on", "mod.on", "delay.on", "reverb.on" }) p.set(p.indexOf(s), 1);
             m->prepare(sr, block, 2);
             std::vector<float> l(static_cast<size_t>(block)), r(l);
             float* ch[2] = { l.data(), r.data() };
@@ -38,7 +39,7 @@ static int benchAmp() {
 
 int main(int argc, char** argv) {
     const std::string id = argc > 1 ? argv[1] : "nightrig.eq";
-    if (id == "nightrig.amp") return benchAmp();
+    if (id == "nightrig.amp") return benchAmp(argc > 2 && std::string(argv[2]) == "pedals"); // nightrig-bench nightrig.amp pedals
     const double sr = 48000.0; const int block = 256, seconds = 10, total = static_cast<int>(sr) * seconds;
     std::printf("module %s, %d s stereo @ 48 kHz, block %d, all bands on\n", id.c_str(), seconds, block);
     std::printf("%-10s %-8s %10s %10s\n", "phase", "quality", "CPU %", "latency");
