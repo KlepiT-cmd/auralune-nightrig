@@ -1,0 +1,46 @@
+# Pedalboard — signal path, sources and measurements
+
+The pedals live in `modules/pedals`, independent of the amplifier, so other instruments can use them later.
+Nightrig Amp is the first host. Order (fixed in this version):
+
+trim → gate → **compressor → wah → drive** → head → cabinet → **modulation → delay → reverb** → output level.
+
+Every pedal is off by default; with all pedals off the amplifier renders bit-identically to the version without them.
+No pedal adds latency: the drive runs inside the head's oversampled section.
+
+## Pedals
+- **Compressor:** 5:1, soft knee, 4 ms attack, 180 ms release. Sustain lowers the threshold; make-up gain keeps normal playing equally loud.
+- **Wah:** resonant band-pass (Q 4.5) from 350 Hz to 2.3 kHz. *Auto* follows picking strength from the set position, *Pedal* follows Position (automate it or map it in the host).
+- **Drive:** eight circuits described as data (`driveModels()`): Clean Boost, Green Drive, Transparent Drive, Bluesbreak, Distortion,
+  Silicon Fuzz, Germanium Fuzz, Octave Fuzz. The model is coupling filter → gain with limited bandwidth → clipper (diode knees in volts)
+  → optional clean blend, second clipper and octave rectifier → voicing → tone. Values are typical for each circuit family; none is a
+  component-level copy of a product and none has been compared with a real pedal. Germanium temperature drift and pickup interaction are not modelled.
+- **Modulation:** chorus, flanger, phaser (six stages), tremolo. The two sides run a quarter cycle apart, except in the tremolo.
+- **Delay:** 20–1500 ms, stereo or ping-pong, filtered and gently saturating repeats. Changing the time glides like tape. No tempo sync yet.
+- **Reverb:** eight-line feedback delay network voiced as spring, room, plate or hall. The spring has a chain of 96 all-passes for its chirp.
+  Decay is the low-frequency RT60; damping makes the measured broadband value about 20 % shorter.
+
+Delay and reverb ring out when switched off. Loading a preset or changing the reverb type does not carry the old reverb tail over.
+
+## Gain staging
+Drive Level 5 is unity loudness at Drive 5 within ±2.5 dB for a −10 dBFS peak guitar signal (tested); Clean Boost adds its gain on top.
+Mix at 5 or below leaves the direct sound of delay and reverb at full level.
+
+## Aliasing of the drive (1 kHz at −6 dBFS, Drive 5, 48 kHz)
+Strongest non-harmonic component below 20 kHz, relative to the strongest harmonic:
+
+| Pedal | Eco (4×) | Normal (8×) | Ultra (16×) |
+|---|---|---|---|
+| Clean Boost, Transparent Drive, Bluesbreak | −149 or better | −149 or better | −152 or better |
+| Green Drive | −121 | −152 | −152 |
+| Distortion | −88 | −122 | −146 |
+| Silicon Fuzz | −58 | −67 | −81 |
+| Germanium Fuzz | −70 | −94 | −128 |
+| Octave Fuzz | −56 | −66 | −85 |
+
+The Silicon and Octave fuzz miss the general budget (−60 / −80 / −100 dBc) in every mode; the test uses −50 / −62 / −72 dBc.
+Higher tones, higher Drive settings and other sample rates have not been recorded.
+
+## CPU
+All six pedals together, block 256 at 48 kHz, one core, amplifier included: Eco 4.9–8.3 %, Normal 6.5–11.5 %, Ultra 9.1–18.2 %
+(`nightrig-bench nightrig.amp pedals`); without pedals 2.6–4.4 %, 3.9–6.8 %, 6.4–12.1 % in the same run.

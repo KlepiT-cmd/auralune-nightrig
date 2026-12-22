@@ -1,5 +1,5 @@
 add_executable(nightrig_tests
-    TestMain.cpp test_core.cpp test_state.cpp test_eq.cpp test_golden.cpp test_amp.cpp)
+    TestMain.cpp test_core.cpp test_state.cpp test_eq.cpp test_golden.cpp test_amp.cpp test_pedals.cpp)
 target_link_libraries(nightrig_tests PRIVATE nightrig_modules)
 target_compile_definitions(nightrig_tests PRIVATE NIGHTRIG_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
                                           NIGHTRIG_PRESET_DIR="${PROJECT_SOURCE_DIR}/presets")
@@ -14,6 +14,7 @@ add_test(NAME state COMMAND nightrig_tests "state")
 add_test(NAME eq COMMAND nightrig_tests "eq:")
 add_test(NAME circuit COMMAND nightrig_tests "circuit:")
 add_test(NAME amp COMMAND nightrig_tests "amp:")
+add_test(NAME pedals COMMAND nightrig_tests "pedals:")
 add_test(NAME golden COMMAND nightrig_tests "golden")
 
 # Separate binary: it replaces global operator new to count allocations.

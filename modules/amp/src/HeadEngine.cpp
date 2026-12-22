@@ -31,6 +31,7 @@ void HeadEngine::prepare(double sampleRate, int maxBlock, int oversampling) {
 void HeadEngine::setOversampling(int factor) noexcept {
     os_.setFactor(factor);
     fs_ = baseRate_ * os_.factor();
+    drive_.setSampleRate(fs_);
     configure();
     reset();
 }
@@ -176,7 +177,7 @@ inline double HeadEngine::tube(Stage& s, const Triode& t, double grid) noexcept 
     return s.coupling.high(-t.gain * (s.clip.process(g + s.idle, t.gridLimit, t.cutoff) - s.idleOut));
 }
 
-void HeadEngine::process(const double* in, double* out, int n, const Panel& panel) noexcept {
+void HeadEngine::process(const double* in, double* out, int n, const Panel& panel, const DriveSettings& drive) noexcept {
     updatePanel(panel);
     const auto& m = modeModel();
     const auto& pw = model().power;
@@ -192,10 +193,12 @@ void HeadEngine::process(const double* in, double* out, int n, const Panel& pane
 
     double* x = os_.upsample(in, n);
     const int total = n * os_.factor();
+    for (int i = 0; i < total; ++i) x[i] *= kInputVolts;
+    drive_.process(x, total, drive.on, drive.type, drive.drive, drive.tone, drive.level);
     if (snapMaster_) { masterNow_ = masterGain_; snapMaster_ = false; }
     const double masterStep = (masterGain_ - masterNow_) / total;
     for (int i = 0; i < total; ++i) {
-        double v = x[i] * kInputVolts;
+        double v = x[i];
         for (int s = 0; s < count; ++s) {
             auto& st = stages_[static_cast<size_t>(s)];
             const auto& t = m.triodes[static_cast<size_t>(s)];

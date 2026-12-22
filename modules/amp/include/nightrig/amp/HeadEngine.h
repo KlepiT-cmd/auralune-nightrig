@@ -1,6 +1,7 @@
 #pragma once
 #include "HeadModel.h"
 #include "nightrig/core/Biquad.h"
+#include "nightrig/pedals/FrontPedals.h"
 #include "nightrig/core/Oversampler.h"
 #include "nightrig/core/RcNetwork.h"
 #include "nightrig/core/Waveshaper.h"
@@ -15,6 +16,9 @@ struct Panel {
     double sag = 0.5, bias = 0.5;          // 0..1, 0.5 = as designed
 };
 
+/** The drive pedal in front of the head. It shares the head's oversampled section, so it adds no latency. */
+struct DriveSettings { bool on = false; int type = 0; double drive = 5.0, tone = 5.0, level = 5.0; };
+
 /** Runs one HeadModel: mono, in volts, at the oversampled rate. Real-time safe. */
 class HeadEngine {
 public:
@@ -27,7 +31,8 @@ public:
     int mode() const noexcept { return mode_; }
 
     /** in/out: base-rate samples; 0 dBFS in = kInputVolts peak. n <= maxBlock. */
-    void process(const double* in, double* out, int n, const Panel& panel) noexcept;
+    void process(const double* in, double* out, int n, const Panel& panel, const DriveSettings& drive = {}) noexcept;
+    void resetDrive(const DriveSettings& d) noexcept { drive_.reset(d.on, d.type); }
 
     static constexpr double kInputVolts = 1.5;
     /** Audio-taper pot law: 10 % at half rotation. */
@@ -71,6 +76,7 @@ private:
     double tube(Stage& s, const Triode& t, double grid) noexcept;
 
     Oversampler os_;
+    pedals::DrivePedal drive_;
     double baseRate_ = 48000.0, fs_ = 192000.0;
     int head_ = 0, mode_ = 0;
     Panel last_{};

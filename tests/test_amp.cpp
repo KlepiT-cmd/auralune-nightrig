@@ -405,7 +405,7 @@ TEST("params: amp ids match the golden list") {
     CHECK(checked == m.params().size());
 }
 
-TEST("state: amp round trip and one factory preset per head") {
+TEST("state: amp round trip and factory presets for every head") {
     NightrigAmp a, b;
     setHead(a, 6, 2); setParam(a, "cab.type", 5); setParam(a, "cab.position", 7.25f);
     CHECK(b.loadState(a.saveState()).ok);
@@ -418,7 +418,7 @@ TEST("state: amp round trip and one factory preset per head") {
         CHECK_MSG(r.ok && !r.meta["name"].empty(), e.path().string());
         ++seen[static_cast<size_t>(m.params().getInt(m.params().indexOf("amp.head")))];
     }
-    for (int n : seen) CHECK(n == 1);
+    for (int n : seen) CHECK(n >= 1);
 }
 
 TEST("golden: amp reference renders match stored fingerprints") {

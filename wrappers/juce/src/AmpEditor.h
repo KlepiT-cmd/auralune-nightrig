@@ -32,6 +32,25 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> attachment_;
 };
 
+/** One pedal on the board: footswitch, optional type selector and its knobs. */
+class PedalPanel : public juce::Component {
+public:
+    struct Knob { const char* id; const char* caption; };
+    PedalPanel(NightrigProcessor& p, ui::NightrigLookAndFeel& lnf, const juce::String& name, const char* onId, const char* typeId,
+               std::initializer_list<Knob> knobs, juce::Colour accent);
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    int numKnobs() const { return static_cast<int>(knobs_.size()); }
+private:
+    ui::NightrigLookAndFeel& lnf_;
+    juce::Colour accent_;
+    juce::ToggleButton on_;
+    juce::ComboBox type_;
+    std::vector<std::unique_ptr<CaptionedKnob>> knobs_;
+    std::unique_ptr<juce::ButtonParameterAttachment> onAtt_;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> typeAtt_;
+};
+
 class LevelMeter : public juce::Component {
 public:
     explicit LevelMeter(ui::NightrigLookAndFeel& lnf) : lnf_(lnf) {}
@@ -52,7 +71,7 @@ public:
     void resized() override;
     bool keyPressed(const juce::KeyPress&) override;
 
-    static constexpr int kWidth = 1040, kHeight = 640;
+    static constexpr int kWidth = 1040, kHeight = 804;
 
 private:
     struct Content : juce::Component {
@@ -86,6 +105,7 @@ private:
     std::array<std::unique_ptr<CaptionedKnob>, amp::kNumKnobs> knobs_;
     std::array<juce::TextButton, amp::kMaxModes> modes_;
     std::unique_ptr<CaptionedKnob> inGain_, gate_, sag_, bias_, micPos_, micDist_, room_, outGain_;
+    std::vector<std::unique_ptr<PedalPanel>> pedals_; // in signal order; the first three sit before the amp
     juce::ComboBox source_, quality_, cab_, mic_, scale_;
     juce::ToggleButton bright_, cabOn_, bypass_, delta_, match_, contrast_;
     juce::TextButton ab_{ "A" }, undo_{ "Undo" }, redo_{ "Redo" }, save_{ "Save" }, load_{ "Load" }, loadIr_{ "Load IR..." };
