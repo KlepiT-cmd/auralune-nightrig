@@ -9,17 +9,17 @@
 
 namespace nightrig::pedals {
 
-enum class LayerType : int { Strings = 0, HighStrings, SawSynth, Chip, kCount };
+enum class LayerType : int { Strings = 0, HighStrings, SawSynth, Chip, DarkOrgan, Bell, kCount };
 
 /** Hears which notes are played (C2 to C7, several at once) and plays its own oscillators along.
     Expects blocks of up to 32 samples. */
 class NoteLayer {
 public:
-    static constexpr int kLowest = 36, kNotes = 61, kVoices = 12;
+    static constexpr int kLowest = 36, kNotes = 61, kVoices = 12, kPartials = 8;
     void prepare(double sampleRate);
     void reset(bool on, int type) noexcept;
-    /** Listens to key (mono) and adds the layer to ch. Knobs 0..1. */
-    void process(const double* key, float* const* ch, int nch, int n, bool on, int type, double swell, double release, double tone, double level) noexcept;
+    /** Listens to key (mono) and adds the layer to ch. Knobs 0..1; direct is the gain left to ch itself. */
+    void process(const double* key, float* const* ch, int nch, int n, bool on, int type, double swell, double release, double tone, double level, double direct = 1.0) noexcept;
     /** How strongly a MIDI note is sounding, 0 = silent (tests). */
     double noteLevel(int midi) const noexcept { return voices_[static_cast<size_t>(midi - kLowest)].env; }
     bool ringing() const noexcept { return ringing_; }
@@ -30,7 +30,9 @@ private:
         std::complex<double> pole, z1, z2;     // two equal resonators on the note
         double feed = 0.0, magnitude = 0.0, peak = 0.0, target = 0.0, env = 0.0;
         double phase[2] = {}, drift = 0.0;
+        double partial[2][kPartials] = {};     // phases of the additive sounds
         int seen = 0;                          // control periods in a row in which the note stood out
+        int hidden = 0;                        // ... in which lower notes explained it
         bool held = false;
     };
     void clear() noexcept;
@@ -39,7 +41,7 @@ private:
     int decimate_ = 2, count_ = 0, sinceListen_ = 0, listenEvery_ = 32, type_ = 0;
     bool snap_ = true, ringing_ = false;
     std::array<Voice, kNotes> voices_;
-    LinearSmoother active_, level_, cutoff_;
+    LinearSmoother active_, level_, cutoff_, direct_;
     std::array<double, 2> low1_{}, low2_{};
 };
 

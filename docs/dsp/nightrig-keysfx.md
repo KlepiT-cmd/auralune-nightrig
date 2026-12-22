@@ -36,7 +36,8 @@ instrument; none was measured on a real one, and they have only been run on synt
 - **Layer:** a string section or synth that plays along with the notes it hears. 61 semitone resonators (C2–C7) listen to the
   instrument before the compressor; a note counts when it stands out from its neighbours and is louder than the overtones of lower
   notes would explain. Up to 12 notes sound at once, each from two detuned band-limited oscillators. Sounds: Strings, High
-  Strings (an octave up), Saw Synth, Chip (narrow pulse, an octave up). Swell 4 ms–1 s, Release 0.28–7.8 s to −60 dB.
+  Strings (an octave up), Saw Synth, Chip (narrow pulse, an octave up), Dark Organ (sines, strong octave) and Bell (sines whose
+  upper partials sit 5 % of the pitch below the harmonics). Dry sets how much of the instrument stays; 0 leaves only the layer. Swell 4 ms–1 s, Release 0.28–7.8 s to −60 dB.
   Level 5 sits about 5 dB below the instrument.
 - **Lo-Fi:** 2–16 bits and 1–48 kHz sample rate without filtering; the folded tones are the effect.
 - **Chop:** cuts the sound into slices of 1/2 to 1/32 note. Pulse opens on the beat and closes halfway; Reverse plays the slice
@@ -47,8 +48,9 @@ instrument; none was measured on a real one, and they have only been run on synt
 The rotary speed is a parameter to automate or map in the host, not a MIDI input. The delay time is not synced to the tempo yet.
 
 ### Limits of the layer
-It recognises notes from sound, so it is not perfect. On the synthesised test chords every played note was found on piano, tine
-piano and pad; octaves and fifths above often join in quietly. An organ's drawbars are notes of their own to it, so it plays those
+It recognises notes from sound, so it is not perfect. On the synthesised test chords of up to five notes every played note was
+found on piano, tine piano and pad; octaves of a loud note sometimes join in quietly, and the top
+note of a full seven-note chord can go missing. An organ's drawbars are notes of their own to it, so it plays those
 too. Notes below C2 are ignored, very fast runs blur, and it has not been tried on recorded instruments.
 
 ## Gain staging
@@ -71,7 +73,8 @@ Strongest non-harmonic component below 20 kHz, relative to the strongest harmoni
 
 Layer oscillators run at the host rate with rounded corners. Strongest component more than 3 % away from any harmonic, below
 20 kHz, Tone 5, 48 kHz, following a sine at C4 / C5 / C6 / C7: Strings −56 / −99 / −89 / −79 dB, High Strings −67 / −86 / −74 / −53,
-Saw Synth −73 / −95 / −82 / −74, Chip −84 / −81 / −69 / −46.
+Saw Synth −73 / −95 / −82 / −74, Chip −84 / −81 / −69 / −46. Dark Organ and Bell are sums of sines that leave out anything above
+0.45 of the sample rate, so they do not fold.
 
 Higher tones, higher Drive settings and other sample rates have not been recorded.
 
@@ -80,12 +83,12 @@ Higher tones, higher Drive settings and other sample rates have not been recorde
 
 | Sound | Eco | Normal | Ultra |
 |---|---|---|---|
-| Grand Piano | 2.1 | 1.5 | 1.5 |
-| Upright Piano | 1.7 | 1.7 | 1.7 |
-| Tine Electric Piano | 2.1 | 3.0 | 4.5 |
-| Reed Electric Piano | 2.8 | 3.6 | 5.9 |
-| Tonewheel Organ | 4.1 | 5.8 | 8.2 |
-| Funk Clav | 2.1 | 3.7 | 4.2 |
-| Synth & Pads | 1.5 | 1.5 | 1.5 |
-| Hybrid Rock Piano | 3.1 | 3.1 | 3.1 |
-| Grand Piano, all effects | 6.6 | 7.7 | 10.1 |
+| Grand Piano | 2.1 | 2.6 | 3.0 |
+| Upright Piano | 3.9 | 3.8 | 3.8 |
+| Tine Electric Piano | 4.4 | 5.8 | 8.6 |
+| Reed Electric Piano | 5.4 | 7.0 | 8.2 |
+| Tonewheel Organ | 4.9 | 5.5 | 8.0 |
+| Funk Clav | 1.8 | 3.2 | 4.0 |
+| Synth & Pads | 1.9 | 1.5 | 1.5 |
+| Hybrid Rock Piano | 3.7 | 4.1 | 4.3 |
+| Grand Piano, all effects | 7.7 | 7.2 | 7.5 |

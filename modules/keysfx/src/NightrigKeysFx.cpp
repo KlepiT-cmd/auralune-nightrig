@@ -50,8 +50,9 @@ static std::vector<ParamSpec> neutralSpecs() {
     knob("rotary.balance", 162, "Rotary Drum/Horn", 5.0f); knob("rotary.accel", 163, "Rotary Acceleration", 5.0f);
     knob("rotary.distance", 164, "Rotary Mic Distance", 4.0f); knob("rotary.spread", 165, "Rotary Mic Spread", 7.0f);
     on("layer.on", 170, "Layer On");
-    s.push_back(ParamSpec::choice("layer.type", 171, "Layer Sound", { "Strings", "High Strings", "Saw Synth", "Chip" }, 0)); // order of pedals::LayerType
+    s.push_back(ParamSpec::choice("layer.type", 171, "Layer Sound", { "Strings", "High Strings", "Saw Synth", "Chip", "Dark Organ", "Bell" }, 0)); // order of pedals::LayerType
     knob("layer.swell", 172, "Layer Swell", 5.0f); knob("layer.release", 173, "Layer Release", 5.0f); knob("layer.tone", 174, "Layer Tone", 5.0f); knob("layer.level", 175, "Layer Level", 5.0f);
+    knob("layer.direct", 176, "Layer Instrument", 10.0f); // what stays of the instrument itself while the layer is on
     on("lofi.on", 180, "Lo-Fi On");
     s.push_back(ParamSpec::floating("lofi.bits", 181, "Lo-Fi Bits", 2.0f, 16.0f, 8.0f, "bit"));
     s.push_back(ParamSpec::floating("lofi.rate", 182, "Lo-Fi Rate", 1000.0f, 48000.0f, 11025.0f, "Hz", true));
@@ -98,7 +99,7 @@ NightrigKeysFx::NightrigKeysFx() : params_(makeSpecs()),
     idx_.delayMix = at("delay.mix"); idx_.delayMode = at("delay.mode");
     idx_.reverbOn = at("reverb.on"); idx_.reverbType = at("reverb.type"); idx_.reverbDecay = at("reverb.decay"); idx_.reverbTone = at("reverb.tone"); idx_.reverbMix = at("reverb.mix");
     idx_.layerOn = at("layer.on"); idx_.layerType = at("layer.type"); idx_.layerSwell = at("layer.swell"); idx_.layerRelease = at("layer.release");
-    idx_.layerTone = at("layer.tone"); idx_.layerLevel = at("layer.level");
+    idx_.layerTone = at("layer.tone"); idx_.layerLevel = at("layer.level"); idx_.layerDirect = at("layer.direct");
     idx_.lofiOn = at("lofi.on"); idx_.lofiBits = at("lofi.bits"); idx_.lofiRate = at("lofi.rate"); idx_.lofiMix = at("lofi.mix");
     idx_.chopOn = at("chop.on"); idx_.chopType = at("chop.type"); idx_.chopRate = at("chop.rate"); idx_.chopShape = at("chop.shape"); idx_.chopMix = at("chop.mix");
 }
@@ -256,7 +257,7 @@ void NightrigKeysFx::processChunk(float* const* ch, int nch, int n) noexcept {
     for (int c = 0; c < nch; ++c) for (int i = 0; i < n; ++i) ch[c][i] = sanitize(static_cast<float>(x[c][i]));
 
     layer_.process(notes.data(), ch, nch, n, on(idx_.layerOn), params_.getInt(idx_.layerType), p(idx_.layerSwell) * 0.1, p(idx_.layerRelease) * 0.1,
-                   p(idx_.layerTone) * 0.1, p(idx_.layerLevel) * 0.1);
+                   p(idx_.layerTone) * 0.1, p(idx_.layerLevel) * 0.1, p(idx_.layerDirect) * p(idx_.layerDirect) * 0.01);
     lofi_.process(ch, nch, n, on(idx_.lofiOn), p(idx_.lofiBits), p(idx_.lofiRate), p(idx_.lofiMix) * 0.1);
     chop_.process(ch, nch, n, on(idx_.chopOn), params_.getInt(idx_.chopType), kSliceBeats[params_.getInt(idx_.chopRate)], p(idx_.chopShape) * 0.1, p(idx_.chopMix) * 0.1, beat_);
     mod_.process(ch, nch, n, on(idx_.modOn), params_.getInt(idx_.modType), p(idx_.modRate), p(idx_.modDepth) * 0.1, p(idx_.modMix) * 0.1);

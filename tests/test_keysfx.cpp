@@ -308,6 +308,18 @@ TEST("keysfx: the layer is in tune, swells, lets go and stays silent without pla
     }
 }
 
+TEST("keysfx: the layer can replace the instrument, and the bell rings off the harmonics") {
+    NightrigKeysFx m; neutral(m); setParam(m, "layer.on", 1); setParam(m, "layer.level", 0); setParam(m, "layer.direct", 0); m.prepare(kFs, 256, 2);
+    auto b = chords(1.0); render(m, b, 256); CHECK(rms(b[0]) < 1e-9);
+    setParam(m, "layer.on", 0); // the instrument returns
+    auto c = chords(1.0); render(m, c, 256); CHECK_NEAR(loudness(c) - loudness(chords(1.0)), 0.0, 0.5);
+    NoteLayer l; l.prepare(kFs); l.reset(true, static_cast<int>(LayerType::Bell));
+    const auto y = runLayer(l, notes({ 60 }, 2.0, 2.0), LayerType::Bell, 0.0, 0.2, 1);
+    const double f = 261.626;
+    CHECK(amplitude(y[0], 2.951 * f, 48000, 24000) > 4.0 * amplitude(y[0], 3.0 * f, 48000, 24000));
+    CHECK(amplitude(y[0], f, 48000, 24000) > 2.0 * amplitude(y[0], 2.951 * f, 48000, 24000));
+}
+
 TEST("keysfx: lo-fi holds samples and rounds to the chosen number of levels") {
     LoFi l; l.prepare(kFs); l.reset(true);
     Buffer b(1, std::vector<float>(4800)); for (size_t i = 0; i < 4800; ++i) b[0][i] = static_cast<float>(0.9 * std::sin(kTwoPi * 50.0 * static_cast<double>(i) / kFs));
@@ -377,7 +389,7 @@ TEST("keysfx: every switch, type and knob change is click-free") {
     for (int k = 1; k < kNumKeyboards; ++k) hard.push_back({ "keys.type", static_cast<float>(k - 1), static_cast<float>(k), nullptr });
     for (int t = 1; t < 6; ++t) hard.push_back({ "mod.type", static_cast<float>(t - 1), static_cast<float>(t), "mod.on" });
     for (int t = 1; t < kNumKeyDrives; ++t) hard.push_back({ "drive.type", static_cast<float>(t - 1), static_cast<float>(t), "drive.on" });
-    for (int t = 1; t < 4; ++t) hard.push_back({ "layer.type", static_cast<float>(t - 1), static_cast<float>(t), "layer.on" });
+    for (int t = 1; t < static_cast<int>(LayerType::kCount); ++t) hard.push_back({ "layer.type", static_cast<float>(t - 1), static_cast<float>(t), "layer.on" });
     for (int t = 1; t < 4; ++t) hard.push_back({ "chop.type", static_cast<float>(t - 1), static_cast<float>(t), "chop.on" });
     hard.push_back({ "chop.rate", 1, 4, "chop.on" }); hard.push_back({ "chop.rate", 4, 0, "chop.on" });
     hard.push_back({ "quality", 0, 2, "drive.on" }); hard.push_back({ "quality", 2, 1, "drive.on" });
@@ -385,7 +397,7 @@ TEST("keysfx: every switch, type and knob change is click-free") {
     for (const char* id : { "voice.body", "voice.attack", "voice.tone", "voice.strings", "voice.width" }) { soft.push_back({ id, 0, 10, nullptr }); soft.push_back({ id, 10, 0, nullptr }); }
     for (const char* id : { "rotary.balance", "rotary.distance", "rotary.spread", "rotary.accel" }) soft.push_back({ id, 2, 8, "rotary.on" });
     soft.push_back({ "drive.gain", 1, 8, "drive.on" }); soft.push_back({ "drive.level", 3, 7, "drive.on" });
-    for (const char* id : { "layer.swell", "layer.release", "layer.tone", "layer.level" }) soft.push_back({ id, 2, 8, "layer.on" });
+    for (const char* id : { "layer.swell", "layer.release", "layer.tone", "layer.level", "layer.direct" }) soft.push_back({ id, 2, 8, "layer.on" });
     for (const char* id : { "chop.shape", "chop.mix" }) { soft.push_back({ id, 2, 8, "chop.on" }); soft.push_back({ id, 8, 2, "chop.on" }); }
     soft.push_back({ "lofi.mix", 0, 10, "lofi.on" }); soft.push_back({ "lofi.bits", 9, 14, "lofi.on" });
     const size_t firstSoft = hard.size();
@@ -423,7 +435,7 @@ TEST("keysfx: extreme settings, all rates and block sizes stay finite") {
         for (int i = 0; i < m.params().size(); ++i) {
             const auto& s = m.params().spec(i);
             if (s.kind == ParamKind::Choice) m.params().set(i, static_cast<float>(v % static_cast<int>(s.choices.size())));
-            else if (s.kind == ParamKind::Float) m.params().set(i, v % 4 == 3 && s.id != "comp.level" && s.id != "drive.level" ? s.min : s.max);
+            else if (s.kind == ParamKind::Float) m.params().set(i, v % 4 == 3 && s.id != "comp.level" && s.id != "drive.level" && s.id != "layer.direct" ? s.min : s.max);
         }
         for (const char* s : kSwitches) setParam(m, s, 1);
         setParam(m, "in.gain", 24); setParam(m, "out.gain", 0); setParam(m, "delay.mix", 5); setParam(m, "chop.mix", 5); // fully reversed, the first slice is silent
@@ -503,6 +515,7 @@ TEST("golden: keys fx reference renders match stored fingerprints") {
     };
     for (int k = 0; k < kNumKeyboards; ++k) add("keyboard" + std::to_string(k), k, {});
     for (int t = 0; t < kNumKeyDrives; ++t) add("drive" + std::to_string(t), 2, { { "drive.type", static_cast<float>(t) }, { "drive.gain", 6 } });
+    for (int t = 4; t < static_cast<int>(LayerType::kCount); ++t) add("layer" + std::to_string(t), 7, { { "layer.type", static_cast<float>(t) }, { "layer.direct", 3 } });
     for (int t = 0; t < 4; ++t) {
         add("layer" + std::to_string(t), 7, { { "layer.type", static_cast<float>(t) } });
         add("chop" + std::to_string(t), 7, { { "chop.on", 1 }, { "chop.type", static_cast<float>(t) } });

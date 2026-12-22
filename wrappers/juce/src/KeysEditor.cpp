@@ -110,7 +110,7 @@ KeysEditor::KeysEditor(NightrigProcessor& p)
     effect("Compressor", "comp.on", nullptr, { { "comp.sustain", "Sustain" }, { "comp.level", "Level" } }, 0xFF8FB8DEu);
     effect("Wah", "wah.on", "wah.mode", { { "wah.position", "Position" }, { "wah.sense", "Sense" } }, 0xFFE0C068u);
     effect("Drive", "drive.on", "drive.type", { { "drive.gain", "Drive" }, { "drive.tone", "Tone" }, { "drive.level", "Level" } }, 0xFFE08A5Bu);
-    effect("Layer", "layer.on", "layer.type", { { "layer.swell", "Swell" }, { "layer.release", "Release" }, { "layer.tone", "Tone" }, { "layer.level", "Level" } }, 0xFFFF6B4Au);
+    effect("Layer", "layer.on", "layer.type", { { "layer.swell", "Swell" }, { "layer.release", "Release" }, { "layer.tone", "Tone" }, { "layer.level", "Level" }, { "layer.direct", "Dry" } }, 0xFFFF6B4Au);
     effect("Lo-Fi", "lofi.on", nullptr, { { "lofi.bits", "Bits" }, { "lofi.rate", "Sample Rate" }, { "lofi.mix", "Mix" } }, 0xFFA7C957u);
     effect("Chop", "chop.on", "chop.type", { { "chop.rate", "Slice" }, { "chop.shape", "Shape" }, { "chop.mix", "Mix" } }, 0xFFE573B5u);
     effect("Modulation", "mod.on", "mod.type", { { "mod.rate", "Rate" }, { "mod.depth", "Depth" }, { "mod.mix", "Mix" } }, 0xFFB08BE8u);

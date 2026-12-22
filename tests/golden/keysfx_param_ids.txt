@@ -51,6 +51,7 @@ layer.swell 172
 layer.release 173
 layer.tone 174
 layer.level 175
+layer.direct 176
 lofi.on 180
 lofi.bits 181
 lofi.rate 182

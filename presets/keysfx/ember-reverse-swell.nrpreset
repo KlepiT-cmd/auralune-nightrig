@@ -54,6 +54,7 @@ layer.swell=5
 layer.release=5
 layer.tone=7
 layer.level=5
+layer.direct=10
 lofi.on=0
 lofi.bits=8
 lofi.rate=11025

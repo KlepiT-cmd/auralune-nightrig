@@ -11,12 +11,18 @@ static double rate(double seconds, double fs) noexcept { return 1.0 - std::exp(-
 // --- Note layer -------------------------------------------------------------
 namespace {
 /** One layer sound as data. sustain: 1 = holds the first level while the note rings, 0 = follows its decay. */
-struct LayerVoice { int transpose; double detune, vibrato, pulse, sustain, dark, bright, gain; };
+struct LayerVoice {
+    int transpose; double detune, vibrato, pulse, sustain, dark, bright, gain;
+    std::array<double, NoteLayer::kPartials> ratio{}, amount{}; // sums of sines instead of saws where given
+};
 constexpr std::array<LayerVoice, static_cast<size_t>(LayerType::kCount)> kLayers = { {
     { 0,  0.0030, 0.0022, 0.0,  0.85, 700.0,  7000.0, 0.62 },  // Strings
     { 12, 0.0034, 0.0026, 0.0,  0.85, 1200.0, 9000.0, 0.60 },  // High Strings
     { 0,  0.0065, 0.0008, 0.0,  0.35, 500.0, 14000.0, 0.62 },  // Saw Synth
     { 12, 0.0,    0.0,    0.25, 0.25, 1500.0, 16000.0, 0.42 }, // Chip
+    { 0,  0.0006, 0.0,    0.0,  0.90, 700.0, 14000.0, 1.05, { 1, 2, 3, 4, 5, 6, 8, 10 }, { 0.62, 0.62, 0.20, 0.24, 0.14, 0.07, 0.05, 0.03 } }, // Dark Organ
+    // Partials a little flat of the harmonics from the third on: metallic, yet clearly pitched.
+    { 0,  0.0008, 0.0,    0.0,  0.75, 1500.0, 20000.0, 1.20, { 1, 2, 2.951, 3.951, 4.951, 5.951, 6.951, 7.951 }, { 0.80, 0.10, 0.13, 0.11, 0.11, 0.045, 0.040, 0.035 } }, // Bell
 } };
 /** Correction that rounds the corner of a saw or pulse at a jump (two-sample polynomial). */
 double corner(double t, double dt) noexcept {
@@ -42,6 +48,7 @@ void NoteLayer::prepare(double sampleRate) {
     active_.prepare(sr_, 0.030);
     level_.prepare(sr_, 0.030);
     cutoff_.prepare(sr_, 0.050);
+    direct_.prepare(sr_, 0.030);
     clear();
 }
 
@@ -50,10 +57,11 @@ void NoteLayer::clear() noexcept {
         auto& v = voices_[i];
         v.z1 = v.z2 = 0.0;
         v.magnitude = v.peak = v.target = v.env = 0.0;
-        v.seen = 0; v.held = false;
+        v.seen = v.hidden = 0; v.held = false;
         // Spread start phases so that a chord does not begin as one spike; fixed, so renders repeat.
         v.phase[0] = std::fmod(0.6180339887 * static_cast<double>(i + 1), 1.0);
         v.phase[1] = std::fmod(0.7548776662 * static_cast<double>(i + 1), 1.0);
+        for (size_t s = 0; s < 2; ++s) for (size_t h = 0; h < kPartials; ++h) v.partial[s][h] = std::fmod(0.6180339887 * static_cast<double>((i + 1) * (h + 1) + 7 * s), 1.0);
         v.drift = std::fmod(0.5698402910 * static_cast<double>(i + 1), 1.0);
     }
     low1_ = {}; low2_ = {};
@@ -71,7 +79,7 @@ void NoteLayer::reset(bool on, int type) noexcept {
 // Picks the notes: a semitone band counts when it beats its neighbours, is loud enough next to
 // the loudest one, and is more than the overtones that lower notes explain.
 void NoteLayer::listen() noexcept {
-    static constexpr std::array<std::pair<int, double>, 7> kOvertones = { { { 12, 0.80 }, { 19, 0.80 }, { 24, 0.70 }, { 28, 0.90 }, { 31, 0.60 }, { 34, 0.60 }, { 36, 0.50 } } };
+    static constexpr std::array<std::pair<int, double>, 7> kOvertones = { { { 12, 1.10 }, { 19, 1.10 }, { 24, 1.00 }, { 28, 0.90 }, { 31, 0.60 }, { 34, 0.60 }, { 36, 0.50 } } };
     double loudest = 0.0;
     for (auto& v : voices_) { v.magnitude = 2.0 * std::abs(v.z2); loudest = std::max(loudest, v.magnitude); }
     loud_ = loudest;
@@ -81,12 +89,16 @@ void NoteLayer::listen() noexcept {
     for (int i = 0; i < kNotes; ++i) {
         auto& v = voices_[static_cast<size_t>(i)];
         const double left = i > 0 ? voices_[static_cast<size_t>(i - 1)].magnitude : 0.0, right = i + 1 < kNotes ? voices_[static_cast<size_t>(i + 1)].magnitude : 0.0;
-        double explained = 0.0;
-        for (const auto& [up, share] : kOvertones) if (i >= up) explained += share * voices_[static_cast<size_t>(i - up)].magnitude;
+        double explained = 0.0, single = 0.0; // by all lower notes, by the likeliest one
+        for (const auto& [up, share] : kOvertones) if (i >= up) {
+            const double part = share * voices_[static_cast<size_t>(i - up)].magnitude;
+            explained += part; single = std::max(single, part);
+        }
         const bool stands = v.magnitude > 0.0015 && v.magnitude >= left && v.magnitude >= right && v.magnitude > 0.10 * loudest && v.magnitude > explained;
+        v.hidden = single > 1.8 * v.magnitude ? v.hidden + 1 : 0;
         v.seen = stands ? std::min(v.seen + 1, 1000) : 0;
         if (v.seen >= 8) { v.held = true; v.peak = std::max(v.peak, v.magnitude); }
-        else if (v.held && (v.magnitude < std::max(0.0012, 0.12 * v.peak) || 3.0 * v.magnitude < std::max(left, right))) { // faded, or only a neighbour's onset
+        else if (v.held && (v.magnitude < std::max(0.0012, 0.12 * v.peak) || 3.0 * v.magnitude < std::max(left, right) || v.hidden > 40)) { // faded, only a neighbour's onset, or an overtone that spoke first
             v.held = false; v.peak = 0.0; }
         v.target = 0.0;
         if (!v.held) continue;
@@ -102,7 +114,7 @@ void NoteLayer::listen() noexcept {
     }
 }
 
-void NoteLayer::process(const double* key, float* const* ch, int nch, int n, bool on, int type, double swell, double release, double tone, double level) noexcept {
+void NoteLayer::process(const double* key, float* const* ch, int nch, int n, bool on, int type, double swell, double release, double tone, double level, double direct) noexcept {
     if (!active_.isSmoothing() && active_.current() <= 0.0f) {
         ringing_ = false;
         if (!on) return;
@@ -114,7 +126,8 @@ void NoteLayer::process(const double* key, float* const* ch, int nch, int n, boo
     const auto& sound = kLayers[static_cast<size_t>(type_)];
     level_.setTarget(static_cast<float>(sound.gain * 2.2 * level * level)); // 5 = about 5 dB below the instrument
     cutoff_.setTarget(static_cast<float>(std::log(sound.dark * std::pow(sound.bright / sound.dark, tone))));
-    if (snap_) { level_.setImmediate(level_.target()); cutoff_.setImmediate(cutoff_.target()); snap_ = false; }
+    if (snap_) { level_.setImmediate(level_.target()); cutoff_.setImmediate(cutoff_.target()); direct_.setImmediate(static_cast<float>(direct)); snap_ = false; }
+    direct_.setTarget(static_cast<float>(direct));
     const double up = rate(0.004 * std::pow(250.0, swell), sr_), down = rate(releaseSeconds(release) / kDecades, sr_); // swell 4 ms..1 s
 
     // Listening
@@ -147,6 +160,23 @@ void NoteLayer::process(const double* key, float* const* ch, int nch, int n, boo
             const double bend = (s == 0 ? -sound.detune : sound.detune) * (0.6 + 0.8 * v.drift) + sound.vibrato * std::sin(kTwoPi * (speed * wobble_ + v.drift + 0.37 * s));
             step[s] = std::min(0.45, hz * (1.0 + bend) / sr_);
         }
+        if (sound.ratio[0] > 0.0) {
+            std::array<double, 32> env;
+            for (int i = 0; i < n; ++i) { v.env += (v.target > v.env ? up : down) * (v.target - v.env); env[static_cast<size_t>(i)] = v.env; }
+            for (size_t s = 0; s < 2; ++s) for (size_t h = 0; h < kPartials; ++h) {
+                const double turn = step[s] * sound.ratio[h];
+                if (turn > 0.45) break;
+                double& p = v.partial[s][h];
+                double re = std::cos(kTwoPi * p) * sound.amount[h], im = std::sin(kTwoPi * p) * sound.amount[h];
+                const double cr = std::cos(kTwoPi * turn), ci = std::sin(kTwoPi * turn);
+                for (int i = 0; i < n; ++i) {
+                    out[s][static_cast<size_t>(i)] += env[static_cast<size_t>(i)] * im;
+                    const double r = re * cr - im * ci; im = re * ci + im * cr; re = r;
+                }
+                p += n * turn; p -= std::floor(p);
+            }
+            continue;
+        }
         for (int i = 0; i < n; ++i) {
             v.env += (v.target > v.env ? up : down) * (v.target - v.env);
             for (size_t s = 0; s < 2; ++s) {
@@ -164,7 +194,8 @@ void NoteLayer::process(const double* key, float* const* ch, int nch, int n, boo
     }
     const double cut = 1.0 - std::exp(-kTwoPi * std::min(std::exp(static_cast<double>(cutoff_.skip(n))), 0.45 * sr_) / sr_);
     for (int i = 0; i < n; ++i) {
-        const double g = level_.next() * active_.next();
+        const double a = active_.next(), g = level_.next() * a, keep = 1.0 + a * (direct_.next() - 1.0);
+        for (int c = 0; c < nch; ++c) ch[c][i] *= static_cast<float>(keep);
         double y[2];
         for (size_t s = 0; s < 2; ++s) {
             low1_[s] += cut * (out[s][static_cast<size_t>(i)] - low1_[s]);

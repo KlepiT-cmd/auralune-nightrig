@@ -98,7 +98,7 @@ TEST("wrapper: a factory sound loads as one undo step") {
     int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Ember Intro Pulse") index = i;
     REQUIRE(index >= 0);
     sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
-    CHECK(value(p, "keys.type") == 7.0f); CHECK(value(p, "chop.on") == 1.0f); CHECK(value(p, "layer.type") == 2.0f);
+    CHECK(value(p, "keys.type") == 7.0f); CHECK(value(p, "chop.on") == 1.0f); CHECK(value(p, "layer.type") == 4.0f);
     p.undo(); CHECK(value(p, "keys.type") == 0.0f); CHECK(value(p, "chop.on") == 0.0f);
 }
 

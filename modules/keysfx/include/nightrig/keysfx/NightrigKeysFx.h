@@ -53,7 +53,7 @@ private:
             driveOn, driveType, driveGain, driveTone, driveLevel, modOn, modType, modRate, modDepth, modMix,
             rotaryOn, rotarySpeed, rotaryBalance, rotaryAccel, rotaryDistance, rotarySpread,
             delayOn, delayTime, delayFeedback, delayTone, delayMix, delayMode, reverbOn, reverbType, reverbDecay, reverbTone, reverbMix,
-            layerOn, layerType, layerSwell, layerRelease, layerTone, layerLevel, lofiOn, lofiBits, lofiRate, lofiMix, chopOn, chopType, chopRate, chopShape, chopMix;
+            layerOn, layerType, layerSwell, layerRelease, layerTone, layerLevel, layerDirect, lofiOn, lofiBits, lofiRate, lofiMix, chopOn, chopType, chopRate, chopShape, chopMix;
         std::array<int, kNumVoiceKnobs> voice;
     };
     void processChunk(float* const* ch, int nch, int n) noexcept;
