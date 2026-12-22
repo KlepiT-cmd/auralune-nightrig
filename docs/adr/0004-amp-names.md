@@ -1,6 +1,6 @@
 # 0004 — Real amplifier names in Nightrig Amp
 
-**Status:** accepted on the owner's request; the form of display below is our reading and awaits the owner's confirmation.
+**Status:** accepted on the owner's request. The owner was told on 2026-12-22 how the names appear and that the repository is public, and can still ask for the generic names back.
 **Date:** 2026-12-22 · **Decided by:** owner (request), dev (form)
 
 ## Context
@@ -15,5 +15,6 @@ Nightrig is for personal use and is not distributed (§2.6), but the source repo
 - No logos, artwork, brand colours or faceplate layouts. Cabinets, speakers and microphones keep generic names.
 
 ## Consequences
-The names are visible in a public repository. Making the repository private, or blanking the table, removes them.
+The names are visible in a public repository: in the table, in `docs/dsp/nightrig-amp.md`, this ADR and the screenshot in `docs/images/`.
+Blanking the table removes them from the plugin; the documents and git history need separate edits.
 Revisit before any distribution.

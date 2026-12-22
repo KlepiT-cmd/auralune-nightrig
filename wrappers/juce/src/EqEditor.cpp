@@ -124,6 +124,7 @@ void ResponseView::paint(juce::Graphics& g) {
 void ResponseView::mouseDown(const juce::MouseEvent& e) {
     dragging_ = hitBand(e.position);
     if (dragging_ >= 0) {
+        proc_.undoManager().beginNewTransaction();
         proc_.parameterFor(eq_.bandIndex(dragging_).freq)->beginChangeGesture();
         proc_.parameterFor(eq_.bandIndex(dragging_).gain)->beginChangeGesture();
     }
@@ -255,8 +256,8 @@ EqEditor::EqEditor(NightrigProcessor& p)
 
     stateA_ = p.saveStateText();
     ab_.setTitle("A/B compare"); ab_.onClick = [this] { toggleAB(); };
-    undo_.onClick = [this] { proc_.undoManager().undo(); };
-    redo_.onClick = [this] { proc_.undoManager().redo(); };
+    undo_.onClick = [this] { proc_.undo(); };
+    redo_.onClick = [this] { proc_.redo(); };
     save_.onClick = [this] { savePreset(); };
     load_.onClick = [this] { loadPreset(); };
     for (auto* b : { &ab_, &undo_, &redo_, &save_, &load_ }) addAndMakeVisible(*b);
@@ -284,6 +285,7 @@ void EqEditor::toggleAB() {
     if (onB_) { stateB_ = proc_.saveStateText(); proc_.loadStateText(stateA_); }
     else { stateA_ = proc_.saveStateText(); if (!stateB_.empty()) proc_.loadStateText(stateB_); }
     onB_ = !onB_;
+    proc_.discardHistory(); // undo never reaches across the A/B slots
     ab_.setButtonText(onB_ ? "B" : "A");
 }
 
@@ -299,13 +301,13 @@ void EqEditor::loadPreset() {
     chooser_ = std::make_unique<juce::FileChooser>("Load Nightrig preset", juce::File(), "*.nrpreset");
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
         const auto f = fc.getResult();
-        if (f.existsAsFile()) proc_.loadStateText(f.loadFileAsString().toStdString());
+        if (f.existsAsFile()) proc_.loadStateUndoable(f.loadFileAsString().toStdString());
     });
 }
 
 bool EqEditor::keyPressed(const juce::KeyPress& k) {
-    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0)) { proc_.undoManager().undo(); return true; }
-    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { proc_.undoManager().redo(); return true; }
+    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0)) { proc_.undo(); return true; }
+    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { proc_.redo(); return true; }
     if (k == juce::KeyPress('b', juce::ModifierKeys::noModifiers, 0)) { bypass_.triggerClick(); return true; }
     if (k == juce::KeyPress('d', juce::ModifierKeys::noModifiers, 0)) { delta_.triggerClick(); return true; }
     return false;

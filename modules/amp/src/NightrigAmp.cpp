@@ -71,7 +71,7 @@ void NightrigAmp::prepare(double sampleRate, int maxBlockSize, int numChannels) 
     factor_ = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
     engine_.prepare(sr_, kControlInterval, factor_);
     for (auto& k : knobs_) k.prepare(sr_, 0.030);
-    for (auto* s : { &inGain_, &outGain_, &sag_, &bias_ }) s->prepare(sr_, 0.030);
+    for (auto* s : { &inGain_, &outGain_, &sag_, &bias_, &bright_ }) s->prepare(sr_, 0.030);
     cabMix_.prepare(sr_, 0.015);
     switchFade_.prepare(sr_, 0.010);
     output_.prepare(sr_, maxBlock_, channels_, 64);
@@ -103,6 +103,9 @@ void NightrigAmp::reset() noexcept {
     outGain_.setImmediate(dbToGain(params_.get(idx_.outGain)));
     sag_.setImmediate(params_.get(idx_.sag) * 0.1f);
     bias_.setImmediate(params_.get(idx_.bias) * 0.1f);
+    bright_.setImmediate(params_.getBool(idx_.bright) ? 1.0f : 0.0f);
+    source_ = params_.getInt(idx_.inSource);
+    warmUp_ = 0;
     cabMix_.setImmediate(params_.getBool(idx_.cabOn) ? 1.0f : 0.0f);
     switchFade_.setImmediate(1.0f);
     factor_ = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
@@ -122,6 +125,7 @@ int NightrigAmp::resolvedCab() const noexcept {
 }
 
 void NightrigAmp::setUserIr(std::vector<float> samples, double sampleRate) {
+    for (auto& v : samples) v = sanitize(v); // float files may carry NaN or Inf
     const std::lock_guard<std::mutex> lock(userMutex_);
     userIr_ = std::move(samples);
     userRate_ = sampleRate;
@@ -170,12 +174,18 @@ void NightrigAmp::consumeKernels() noexcept {
     pendingSet_.store(-1, std::memory_order_release);
 }
 
-// Head, channel and quality changes: fade out, switch while silent, fade in.
+// Head, channel, quality and input changes: fade out, switch while silent, let the
+// filters settle, fade in.
 void NightrigAmp::updateSelection() noexcept {
     const int head = params_.getInt(idx_.head);
     const int mode = std::min(params_.getInt(idx_.mode), headModels()[static_cast<size_t>(head)].numModes() - 1);
     const int factor = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
-    if (head == engine_.head() && mode == engine_.mode() && factor == factor_) { switchFade_.setTarget(1.0f); return; }
+    const int source = params_.getInt(idx_.inSource);
+    if (head == engine_.head() && mode == engine_.mode() && factor == factor_ && source == source_) {
+        if (warmUp_ > 0) warmUp_ -= kControlInterval;
+        else switchFade_.setTarget(1.0f);
+        return;
+    }
     switchFade_.setTarget(0.0f);
     if (switchFade_.isSmoothing()) return;
     if (factor != factor_) {
@@ -184,8 +194,9 @@ void NightrigAmp::updateSelection() noexcept {
         output_.setLatency(engine_.latencySamples());
         latency_.store(engine_.latencySamples(), std::memory_order_release);
     }
+    source_ = source;
     engine_.select(head, mode);
-    switchFade_.setTarget(1.0f);
+    warmUp_ = engine_.latencySamples() + static_cast<int>(0.005 * sr_);
 }
 
 float NightrigAmp::gateGain(float x) noexcept {
@@ -219,11 +230,11 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
     output_.captureDry(ch, nch, n);
     consumeKernels();
 
-    const int source = nch > 1 ? params_.getInt(idx_.inSource) : 0;
     inGain_.setTarget(dbToGain(params_.get(idx_.inGain)));
     outGain_.setTarget(dbToGain(params_.get(idx_.outGain)));
     sag_.setTarget(params_.get(idx_.sag) * 0.1f);
     bias_.setTarget(params_.get(idx_.bias) * 0.1f);
+    bright_.setTarget(params_.getBool(idx_.bright) ? 1.0f : 0.0f);
     cabMix_.setTarget(params_.getBool(idx_.cabOn) ? 1.0f : 0.0f);
     for (int k = 0; k < kNumKnobs; ++k) knobs_[static_cast<size_t>(k)].setTarget(params_.get(idx_.knobs[static_cast<size_t>(k)]));
 
@@ -235,18 +246,20 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
         const double trim = dbToGain(mode.trimDb);
         for (int i = 0; i < len; ++i) {
             const float l = ch[0][start + i], r = nch > 1 ? ch[1][start + i] : l;
-            const float x = (source == 0 ? l : source == 1 ? r : l + r) * inGain_.next();
+            const float x = (source_ == 0 ? l : source_ == 1 ? r : l + r) * inGain_.next();
             inPeak = std::max(inPeak, std::fabs(x));
             in_[static_cast<size_t>(i)] = x * gateGain(x);
         }
         Panel panel;
         for (size_t k = 0; k < knobs_.size(); ++k) panel.knobs[k] = knobs_[k].skip(len);
-        panel.bright = params_.getBool(idx_.bright);
+        panel.bright = bright_.skip(len);
         panel.sag = sag_.skip(len);
         panel.bias = bias_.skip(len);
         engine_.process(in_.data(), driven_.data(), len, panel);
-        for (int i = 0; i < len; ++i)
-            mono_[static_cast<size_t>(start + i)] = sanitize(static_cast<float>(driven_[static_cast<size_t>(i)] * trim)) * switchFade_.next();
+        for (int i = 0; i < len; ++i) {
+            const float f = switchFade_.next();
+            mono_[static_cast<size_t>(start + i)] = sanitize(static_cast<float>(driven_[static_cast<size_t>(i)] * trim)) * f * f * (3.0f - 2.0f * f);
+        }
     }
 
     for (int c = 0; c < nch; ++c) conv_[static_cast<size_t>(c)].process(mono_.data(), wet_[static_cast<size_t>(c)].data(), n);

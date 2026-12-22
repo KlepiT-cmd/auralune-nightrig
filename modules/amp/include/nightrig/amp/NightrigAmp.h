@@ -72,9 +72,10 @@ private:
     int maxBlock_ = 0, channels_ = 0;
 
     HeadEngine engine_;
-    int factor_ = 0;
+    int factor_ = 0, source_ = 0;
+    int warmUp_ = 0;                     // samples left before a switched head fades in
     std::array<LinearSmoother, kNumKnobs> knobs_;
-    LinearSmoother inGain_, outGain_, sag_, bias_, cabMix_, switchFade_;
+    LinearSmoother inGain_, outGain_, sag_, bias_, bright_, cabMix_, switchFade_;
     OutputStage output_;
     std::vector<double> in_, driven_;
     std::vector<float> mono_;

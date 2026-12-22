@@ -58,9 +58,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure (VST3, CLAP, Standalone, AU on macOS; AAX is built on the owner's machine only)
-        run: cmake --preset plugins
+        run: cmake --preset plugins -DNIGHTRIG_BUILD_WRAPPER_TESTS=ON
       - name: Build
         run: cmake --build --preset plugins --parallel
+      - name: Wrapper and editor tests
+        run: ctest --test-dir build-plugins -C Release --output-on-failure --timeout 300
       - name: Fetch pluginval
         shell: bash
         run: |

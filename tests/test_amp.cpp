@@ -277,6 +277,29 @@ TEST("amp: switching heads while playing fades instead of clicking") {
     CHECK_MSG(worst < 2.0 * steady, std::to_string(worst) + " vs steady " + std::to_string(steady));
 }
 
+TEST("amp: Bright, channel, quality and input switches do not click") {
+    struct Switch { const char* id; float from, to; int head; };
+    for (const auto& sw : { Switch{ "amp.bright", 0, 1, 1 }, Switch{ "amp.bright", 1, 0, 1 }, Switch{ "amp.bright", 0, 1, 7 },
+                            Switch{ "quality", 1, 0, 1 }, Switch{ "quality", 0, 2, 7 }, Switch{ "in.source", 0, 2, 1 } }) {
+        NightrigAmp m; setHead(m, sw.head, 0); setParam(m, "cab.on", 0); setParam(m, sw.id, sw.from);
+        m.prepare(kRate, 64, 2);
+        auto b = sine(2, 48000, 110, kRate, 0.1f);
+        double steady = 0.0, worst = 0.0;
+        for (int pos = 0; pos + 64 <= 48000; pos += 64) {
+            if (pos == 24000 / 64 * 64) setParam(m, sw.id, sw.to);
+            float* p[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = 64;
+            m.process(ctx);
+        }
+        // Second difference: a click is a kink, not just a louder signal.
+        for (size_t i = 9602; i < 48000; ++i) {
+            const double d = std::fabs(static_cast<double>(b[0][i]) - 2.0 * b[0][i - 1] + b[0][i - 2]);
+            if (i < 23000 || i > 36000) steady = std::max(steady, d); else worst = std::max(worst, d);
+        }
+        CHECK_MSG(worst < 4.0 * steady + 2e-5, std::string(sw.id) + " head " + std::to_string(sw.head) + ": " + std::to_string(worst) + " vs " + std::to_string(steady));
+    }
+}
+
 TEST("amp: noise gate silences hum between notes and opens for playing") {
     auto run = [](float amplitude) {
         NightrigAmp m; setHead(m, 6, 2); setParam(m, "gate.threshold", -50);
@@ -329,6 +352,10 @@ TEST("amp: cabinets differ and roll off like speakers; user IR is conformed") {
     m.setUserIr(all[1], kRate);
     Buffer after{ di, di }; render(m, after, 256);
     CHECK(m.hasUserIr());
+    auto broken = all[1]; broken[3] = std::numeric_limits<float>::quiet_NaN(); // damaged float file
+    m.setUserIr(broken, kRate);
+    Buffer survives{ di, di }; render(m, survives, 256);
+    CHECK(allFinite(survives, 4.0f) && rms(survives[0]) > 0.01);
     CHECK(difference(before[0], after[0]) > -20.0);
 }
 

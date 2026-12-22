@@ -11,7 +11,7 @@ namespace nightrig::amp {
 /** Everything on the front panel, already smoothed. */
 struct Panel {
     std::array<double, kNumKnobs> knobs{}; // 0..10
-    bool bright = false;
+    double bright = 0.0;                   // 0 = off .. 1 = on; ramped, so the switch does not click
     double sag = 0.5, bias = 0.5;          // 0..1, 0.5 = as designed
 };
 
@@ -65,7 +65,7 @@ private:
     const ModeModel& modeModel() const noexcept { return model().modes[static_cast<size_t>(mode_)]; }
     void configure() noexcept;                          // fixed parts, after select or rate change
     void updatePanel(const Panel& p) noexcept;          // pots
-    void buildDivider(RcNetwork& net, const Divider& d, double position, bool bright) noexcept;
+    void buildDivider(RcNetwork& net, const Divider& d, double position, double bright) noexcept;
     void buildToneStack(const Panel& p) noexcept;
     void buildTweed(RcNetwork& net, double volume, double tone) noexcept;
     double tube(Stage& s, const Triode& t, double grid) noexcept;
@@ -82,7 +82,8 @@ private:
     OnePole cut_, transformerLow_, transformerHigh_;
     Filter presence_, depth_, speakerBump_, speakerRise_;
     AntialiasedClipper driver_, pushA_, pushB_, notch_;
-    double gridCharge_ = 0.0, supply_ = 0.0, masterGain_ = 1.0;
+    double gridCharge_ = 0.0, supply_ = 0.0, masterGain_ = 1.0, masterNow_ = 1.0;
+    bool snapMaster_ = true;
     double chargeRate_ = 0.0, releaseRate_ = 0.0, sagAttack_ = 0.0, sagRelease_ = 0.0;
 };
 

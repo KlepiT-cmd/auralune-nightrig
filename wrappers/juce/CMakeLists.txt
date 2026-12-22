@@ -80,3 +80,16 @@ nightrig_add_plugin(NightrigEQ NAME "Nightrig EQ" CODE NrEq
 nightrig_add_plugin(NightrigAmp NAME "Nightrig Amp" CODE NrAm
                     ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Amp.cpp
                     VST3 Fx Distortion AAX AAX_ePlugInCategory_Harmonic CLAP audio-effect distortion stereo)
+
+option(NIGHTRIG_BUILD_WRAPPER_TESTS "Build the wrapper/editor tests (ctest)" OFF)
+if(NIGHTRIG_BUILD_WRAPPER_TESTS)
+    enable_testing()
+    juce_add_console_app(nightrig_wrapper_tests PRODUCT_NAME "nightrig_wrapper_tests")
+    target_sources(nightrig_wrapper_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/test_wrapper.cpp
+        src/NightrigProcessor.cpp src/AmpEditor.cpp src/EqEditor.cpp)
+    target_include_directories(nightrig_wrapper_tests PRIVATE src ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(nightrig_wrapper_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+    target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets
+        juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
+    add_test(NAME wrapper COMMAND nightrig_wrapper_tests)
+endif()

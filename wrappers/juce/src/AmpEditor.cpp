@@ -14,17 +14,6 @@ static const std::array<uint32_t, amp::kNumHeads> kTints = { 0xFFD8A657u, 0xFF8F
 static Colour tint(int head) { return col(kTints[static_cast<size_t>(head)]); }
 static const amp::HeadModel& modelOf(int head) { return amp::headModels()[static_cast<size_t>(head)]; }
 
-/** Undoable whole-state change (switching amplifiers moves many knobs at once). */
-class StateChange : public juce::UndoableAction {
-public:
-    StateChange(NightrigProcessor& p, std::string before, std::string after) : p_(p), before_(std::move(before)), after_(std::move(after)) {}
-    bool perform() override { return p_.loadStateText(after_); }
-    bool undo() override { return p_.loadStateText(before_); }
-private:
-    NightrigProcessor& p_;
-    std::string before_, after_;
-};
-
 // ---------------------------------------------------------------------------
 HeadCard::HeadCard(int head, ui::NightrigLookAndFeel& lnf) : juce::Button("head"), head_(head), lnf_(lnf) {
     const auto& n = amp::kHeadNames[static_cast<size_t>(head)];
@@ -157,8 +146,8 @@ AmpEditor::AmpEditor(NightrigProcessor& p)
     };
     stateA_ = p.saveStateText();
     ab_.setTitle("A/B compare"); ab_.onClick = [this] { toggleAB(); };
-    undo_.onClick = [this] { proc_.undoManager().undo(); };
-    redo_.onClick = [this] { proc_.undoManager().redo(); };
+    undo_.onClick = [this] { proc_.undo(); };
+    redo_.onClick = [this] { proc_.redo(); };
     save_.onClick = [this] { savePreset(); };
     load_.onClick = [this] { loadPreset(); };
     loadIr_.setTitle("Load your own cabinet impulse response"); loadIr_.onClick = [this] { loadIr(); };
@@ -211,7 +200,6 @@ void AmpEditor::setParameter(const char* id, float value) {
 void AmpEditor::selectHead(int head) {
     const int from = currentHead();
     if (head == from) return;
-    const auto before = proc_.saveStateText();
     PanelMemory now;
     for (int k = 0; k < amp::kNumKnobs; ++k) now.knobs[static_cast<size_t>(k)] = valueOf(proc_, amp::NightrigAmp::knobId(k));
     now.bright = valueOf(proc_, "amp.bright") > 0.5f;
@@ -220,12 +208,11 @@ void AmpEditor::selectHead(int head) {
 
     auto& target = panels_[static_cast<size_t>(head)];
     if (!target) target = PanelMemory{ modelOf(head).defaults, false, modelOf(head).startMode };
+    proc_.undoManager().beginNewTransaction(); // everything below undoes as one step
     setParameter("amp.head", static_cast<float>(head));
     setParameter("amp.mode", static_cast<float>(target->mode));
     setParameter("amp.bright", target->bright ? 1.0f : 0.0f);
     for (int k = 0; k < amp::kNumKnobs; ++k) setParameter(amp::NightrigAmp::knobId(k), target->knobs[static_cast<size_t>(k)]);
-    proc_.undoManager().beginNewTransaction();
-    proc_.undoManager().perform(new StateChange(proc_, before, proc_.saveStateText()));
     showHead(head);
 }
 
@@ -290,6 +277,7 @@ void AmpEditor::toggleAB() {
     if (onB_) { stateB_ = proc_.saveStateText(); proc_.loadStateText(stateA_); }
     else { stateA_ = proc_.saveStateText(); if (!stateB_.empty()) proc_.loadStateText(stateB_); }
     onB_ = !onB_;
+    proc_.discardHistory(); // undo never reaches across the A/B slots
     ab_.setButtonText(onB_ ? "B" : "A");
 }
 
@@ -305,7 +293,7 @@ void AmpEditor::loadPreset() {
     chooser_ = std::make_unique<juce::FileChooser>("Load Nightrig preset", juce::File(), "*.nrpreset");
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
         const auto f = fc.getResult();
-        if (f.existsAsFile()) proc_.loadStateText(f.loadFileAsString().toStdString());
+        if (f.existsAsFile()) proc_.loadStateUndoable(f.loadFileAsString().toStdString());
     });
 }
 
@@ -313,13 +301,15 @@ void AmpEditor::loadIr() {
     chooser_ = std::make_unique<juce::FileChooser>("Load cabinet impulse response", proc_.irFile(), "*.wav;*.aif;*.aiff;*.flac");
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
         const auto f = fc.getResult();
-        if (f.existsAsFile() && proc_.loadIrFile(f)) setParameter("cab.type", static_cast<float>(amp::NightrigAmp::kCabUser));
+        if (f.existsAsFile() && !proc_.loadIrUndoable(f))
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Nightrig Amp",
+                                                   "Could not read " + f.getFileName() + ". The current cabinet stays loaded.");
     });
 }
 
 bool AmpEditor::keyPressed(const juce::KeyPress& k) {
-    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0)) { proc_.undoManager().undo(); return true; }
-    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { proc_.undoManager().redo(); return true; }
+    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0)) { proc_.undo(); return true; }
+    if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { proc_.redo(); return true; }
     if (k == juce::KeyPress('b', juce::ModifierKeys::noModifiers, 0)) { bypass_.triggerClick(); return true; }
     const int number = k.getTextCharacter() - '1'; // keys 1..8 pick an amplifier
     if (k.getModifiers() == juce::ModifierKeys() && number >= 0 && number < amp::kNumHeads) { selectHead(number); return true; }

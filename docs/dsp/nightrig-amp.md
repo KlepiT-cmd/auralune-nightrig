@@ -31,7 +31,7 @@ None has been compared with a recording of the real amplifier. Loudness trims we
 0 dBFS at the input stands for 1.5 V at the guitar jack. With a −10 dBFS peak input every head and channel
 plays at −20 ± 2 dBFS RMS at its default panel (tested).
 
-## Aliasing (−6 dBFS tones, default panel, last channel, no cabinet, 48 kHz)
+## Aliasing (−6 dBFS tones, default panel, highest-gain channel, no cabinet, 48 kHz)
 Strongest non-harmonic component below 20 kHz in dBc, at 1 / 5 / 10 kHz:
 
 | Head | Eco (4×) | Normal (8×) | Ultra (16×) |
@@ -40,14 +40,16 @@ Strongest non-harmonic component below 20 kHz in dBc, at 1 / 5 / 10 kHz:
 | American Clean 65 | −151 / −92 / −73 | −151 / −105 / −88 | −150 / −103 / −99 |
 | British Chime 63 | −110 / −88 / −52 | −114 / −106 / −74 | −114 / −109 / −98 |
 | British Crunch 68 | −68 / −47 / −39 | −90 / −55 / −47 | −96 / −64 / −55 |
-| British Hot-Rod 85 (Low Input) | −88 / −87 / −67 | −97 / −104 / −94 | −108 / −114 / −102 |
+| British Hot-Rod 85 (High Input) | −63 / −56 / −38 | −76 / −63 / −53 | −97 / −75 / −67 |
 | Modern British High-Gain | −64 / −50 / −41 | −79 / −56 / −51 | −102 / −66 / −56 |
 | Modern American High-Gain | −60 / −48 / −44 | −71 / −61 / −52 | −84 / −69 / −58 |
 | Boutique High-Gain | −61 / −44 / −38 | −76 / −52 / −48 | −92 / −66 / −60 |
 
-**The general budget in `aliasing-method.md` is not met by the high-gain heads.** A clipped wave has harmonics that fall
+**The general budget in `aliasing-method.md` (−60 / −80 / −100 dBc) is not met** by the Crunch 68, Hot-Rod 85 and the
+three high-gain heads, at 1 kHz as well as above, and by the Tweed 57 and Chime 63 at 10 kHz. A clipped wave has harmonics that fall
 only slowly, and a −6 dBFS tone at 5–10 kHz is far above what a guitar produces there. The regression test
 therefore uses amplifier limits: 1 kHz −55 / −65 / −80 dBc and 5 kHz −40 / −48 / −60 dBc (Eco / Normal / Ultra).
+Not recorded yet: 15 kHz, the sweep, other drive settings, 44.1 and 96 kHz.
 
 ## Latency and CPU
 Latency at 48 kHz: 37 / 39 / 40 samples (Eco / Normal / Ultra), about 0.8 ms. CPU on the CI-class Linux

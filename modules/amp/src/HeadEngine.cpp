@@ -50,6 +50,7 @@ void HeadEngine::reset() noexcept {
     presence_.reset(); depth_.reset(); speakerBump_.reset(); speakerRise_.reset();
     driver_.reset(); pushA_.reset(); pushB_.reset(); notch_.reset();
     gridCharge_ = supply_ = 0.0;
+    snapMaster_ = true;
 }
 
 void HeadEngine::configure() noexcept {
@@ -79,7 +80,7 @@ void HeadEngine::configure() noexcept {
     dirty_ = true;
 }
 
-void HeadEngine::buildDivider(RcNetwork& net, const Divider& d, double position, bool bright) noexcept {
+void HeadEngine::buildDivider(RcNetwork& net, const Divider& d, double position, double bright) noexcept {
     enum { In = RcNetwork::kInput, Top, Wiper };
     const double pos = std::clamp(position, 1e-5, 1.0 - 1e-5);
     net.clear();
@@ -87,7 +88,9 @@ void HeadEngine::buildDivider(RcNetwork& net, const Divider& d, double position,
     net.resistor(Top, Wiper, d.pot * (1.0 - pos));
     net.resistor(Wiper, 0, d.pot * pos);
     net.capacitor(Wiper, 0, d.loadCap);
-    if (d.brightCap > 0.0 && (bright || !d.brightSwitched)) net.capacitor(Top, Wiper, d.brightCap);
+    // A switched-off bright capacitor shrinks to stray capacitance instead of leaving
+    // the netlist, so its voltage always follows the pot.
+    if (d.brightCap > 0.0) net.capacitor(Top, Wiper, d.brightSwitched ? std::max(0.5e-12, d.brightCap * bright) : d.brightCap);
     net.build(Wiper, fs_);
 }
 
@@ -134,7 +137,7 @@ void HeadEngine::buildToneStack(const Panel& p) noexcept {
 }
 
 void HeadEngine::updatePanel(const Panel& p) noexcept {
-    if (!dirty_ && p.knobs == last_.knobs && p.bright == last_.bright) return;
+    if (!dirty_ && p.knobs == last_.knobs && !(p.bright < last_.bright) && !(p.bright > last_.bright)) return;
     dirty_ = false;
     last_ = p;
     const auto& h = model();
@@ -148,7 +151,7 @@ void HeadEngine::updatePanel(const Panel& p) noexcept {
         if (m.jumpered && d.knob == Gain) {
             const double pos2 = audioTaper(p.knobs[Gain2] * 0.1);
             if (m.tweedTone) buildTweed(parallel_, pos2, std::min(0.5, p.knobs[Treble] * 0.1)); // no treble bypass on this side
-            else buildDivider(parallel_, { Gain2, d.source, d.pot, 1.0, 0.0, d.loadCap, false }, pos2, false);
+            else buildDivider(parallel_, { Gain2, d.source, d.pot, 1.0, 0.0, d.loadCap, false }, pos2, 0.0);
         }
     }
     buildToneStack(p);
@@ -189,6 +192,8 @@ void HeadEngine::process(const double* in, double* out, int n, const Panel& pane
 
     double* x = os_.upsample(in, n);
     const int total = n * os_.factor();
+    if (snapMaster_) { masterNow_ = masterGain_; snapMaster_ = false; }
+    const double masterStep = (masterGain_ - masterNow_) / total;
     for (int i = 0; i < total; ++i) {
         double v = x[i] * kInputVolts;
         for (int s = 0; s < count; ++s) {
@@ -200,7 +205,7 @@ void HeadEngine::process(const double* in, double* out, int n, const Panel& pane
             v = tube(st, t, grid);
             if (hasTone && s == m.toneAfter) v = tone_.process(v);
         }
-        v = depth_.process(presence_.process(v * masterGain_));
+        v = depth_.process(presence_.process(v * (masterNow_ += masterStep)));
         v = cut_.low(driver_.process(v * pw.driverGain, pw.driverLimit, pw.driverLimit));
 
         // Push-pull pair: each tube runs into grid current one way and cutoff the other.
@@ -218,6 +223,7 @@ void HeadEngine::process(const double* in, double* out, int n, const Panel& pane
         y = transformerHigh_.low(transformerLow_.high(y));
         x[i] = speakerRise_.process(speakerBump_.process(y));
     }
+    masterNow_ = masterGain_;
     os_.downsample(out, n);
 }
 
