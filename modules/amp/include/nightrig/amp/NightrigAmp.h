@@ -93,6 +93,7 @@ private:
     pedals::Modulation mod_;
     pedals::Delay delay_;
     pedals::Reverb reverb_;
+    std::atomic<bool> delayRinging_{ false }, reverbRinging_{ false }; // switched off but still audible
 
     // Noise gate
     float gateEnv_ = 0.0f, gateGain_ = 1.0f, gateRelease_ = 0.0f, gateOpenRate_ = 0.0f, gateCloseRate_ = 0.0f;

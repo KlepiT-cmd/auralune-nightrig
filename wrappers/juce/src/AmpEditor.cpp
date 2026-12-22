@@ -91,6 +91,7 @@ PedalPanel::PedalPanel(NightrigProcessor& p, ui::NightrigLookAndFeel& lnf, const
     }
     for (const auto& k : knobs) {
         knobs_.push_back(std::make_unique<CaptionedKnob>(p, k.id, k.caption));
+        knobs_.back()->setAccessibleName(p.parameterFor(k.id)->getName(64));
         addAndMakeVisible(*knobs_.back());
     }
 }

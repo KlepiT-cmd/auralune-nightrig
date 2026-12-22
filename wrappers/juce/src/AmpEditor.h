@@ -25,6 +25,7 @@ class CaptionedKnob : public juce::Component {
 public:
     CaptionedKnob(NightrigProcessor& p, const std::string& id, const juce::String& caption);
     void setCaption(const juce::String& text);
+    void setAccessibleName(const juce::String& text) { slider_.setTitle(text); }
     void resized() override;
 private:
     juce::Label caption_;

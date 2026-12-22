@@ -1,11 +1,13 @@
 // The pedalboard: the pedals on their own and inside Nightrig Amp.
 #include "TestFramework.h"
 #include "TestUtil.h"
+#include "GoldenUtil.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/core/FFT.h"
 #include "nightrig/core/Oversampler.h"
 
 #include <complex>
+#include <limits>
 
 using namespace nightrig;
 using namespace nrtest;
@@ -80,7 +82,7 @@ TEST("pedals: drives play at unity loudness, differ from each other and distort 
     CHECK(thd(drive(tone(220, 0.1), 7, 5.0), 220) > 1.0);   // the octave outweighs the fundamental
 }
 
-TEST("pedals: drive aliasing stays inside the amplifier budget") {
+TEST("pedals: drive aliasing stays inside the pedal limits (docs/dsp/nightrig-pedals.md)") {
     const int N = 16384;
     FFT fft; fft.prepare(N);
     const int bin = static_cast<int>(1000.0 * N / kFs) | 1;
@@ -178,23 +180,31 @@ TEST("pedals: every switch and type change is click-free, off is bit-identical t
     changes.push_back({ "drive.type", 0, 1, "drive.on" }); changes.push_back({ "mod.type", 0, 3, "mod.on" });
     changes.push_back({ "mod.type", 1, 2, "mod.on" }); changes.push_back({ "reverb.type", 0, 3, "reverb.on" });
     changes.push_back({ "delay.mode", 0, 1, "delay.on" }); changes.push_back({ "wah.mode", 0, 1, "wah.on" });
-    for (const auto& ch : changes) {
+    // Continuous controls: a sudden full move is the worst case of automation.
+    const size_t firstControl = changes.size();
+    for (const auto& c : { Change{ "reverb.decay", 8, 0.2f, "reverb.on" }, Change{ "reverb.decay", 0.5f, 8, "reverb.on" }, Change{ "reverb.tone", 0, 10, "reverb.on" },
+                           Change{ "drive.level", 3, 7, "drive.on" }, Change{ "drive.gain", 0, 5, "drive.on" }, Change{ "drive.tone", 0, 10, "drive.on" },
+                           Change{ "delay.tone", 0, 10, "delay.on" }, Change{ "delay.mix", 0, 5, "delay.on" }, Change{ "comp.level", 3, 7, "comp.on" } }) changes.push_back(c);
+    for (int block : { 64, 2048, 4096 }) for (size_t k = 0; k < changes.size(); ++k) {
+        const auto& ch = changes[k];
         NightrigAmp m; setParam(m, "amp.head", 1); setParam(m, "amp.gain", 2); setParam(m, "cab.on", 0); setParam(m, "drive.gain", 1);
         if (ch.on) setParam(m, ch.on, 1);
+        if (k >= firstControl) setParam(m, "drive.type", 0);
         setParam(m, ch.id, ch.from);
-        m.prepare(kFs, 64, 2);
-        auto b = sine(2, 72000, 110, kFs, 0.05f);
+        m.prepare(kFs, block, 2);
+        auto b = sine(2, 73728, 110, kFs, 0.05f);
         int pos = 0;
-        blocks(b, 64, [&](float** p, int nch, int n) {
-            if (pos == 750 * 64) setParam(m, ch.id, ch.to);
+        blocks(b, block, [&](float** p, int nch, int n) {
+            if (pos == 49152) setParam(m, ch.id, ch.to);
             ProcessContext ctx; ctx.channels = p; ctx.numChannels = nch; ctx.numSamples = n; m.process(ctx); pos += n;
         });
         double steady = 0.0, worst = 0.0;
         for (size_t i = 24000; i < b[0].size(); ++i) {
             const double d = std::fabs(static_cast<double>(b[0][i]) - 2.0 * b[0][i - 1] + b[0][i - 2]);
-            if (i < 47900 || i > 62000) steady = std::max(steady, d); else worst = std::max(worst, d);
+            if (i < 49100 || i > 66000) steady = std::max(steady, d); else worst = std::max(worst, d);
         }
-        CHECK_MSG(worst < 4.0 * steady + 2e-5, std::string(ch.id) + " to " + std::to_string(ch.to) + ": " + std::to_string(worst) + " vs " + std::to_string(steady));
+        // Controls ramp for 30 ms or longer; the corners of such a ramp are allowed to show a little more.
+        CHECK_MSG(worst < (k < firstControl ? 4.0 : 12.0) * steady + 2e-5, std::string(ch.id) + " to " + std::to_string(ch.to) + " block " + std::to_string(block) + ": " + std::to_string(worst) + " vs " + std::to_string(steady));
     }
     auto play = [](bool touched) {
         NightrigAmp m;
@@ -246,17 +256,79 @@ TEST("pedals: extreme settings, all rates and block sizes stay finite") {
     }
 }
 
-TEST("pedals: a preset from before the pedalboard loads with every pedal off") {
-    NightrigAmp old; std::string text = old.saveState(), kept;
-    for (size_t p = 0; p < text.size();) {
-        const size_t e = std::min(text.find('\n', p), text.size() - 1);
-        const std::string line = text.substr(p, e - p + 1);
-        bool pedal = false;
-        for (const char* s : { "comp.", "wah.", "drive.", "mod.", "delay.", "reverb." }) pedal |= line.rfind(s, 0) == 0;
-        if (!pedal) kept += line;
-        p = e + 1;
+TEST("pedals: a modulation cancelled during its warm-up leaves nothing behind") {
+    Modulation m; m.prepare(kFs); m.reset(false, 0);
+    Buffer b = sine(2, 96000, 110, kFs, 0.3f);
+    for (auto& c : b) std::fill(c.begin() + 48000, c.end(), 0.0f);
+    int pos = 0;
+    blocks(b, 32, [&](float** ch, int nch, int n) { m.process(ch, nch, n, pos < 640 || pos >= 48000, 0, 0.8, 0.5, 1.0); pos += n; });
+    CHECK(rms(b[0], 48000) < 1e-9);
+}
+
+TEST("pedals: a ringing tail is reported and follows longer settings") {
+    NightrigAmp m; setParam(m, "reverb.on", 1); setParam(m, "reverb.decay", 0.5f); setParam(m, "reverb.mix", 5);
+    m.prepare(kFs, 256, 2);
+    auto a = noise(2, 24000, 4); render(m, a, 256);
+    const double idle = NightrigAmp().tailSeconds();
+    setParam(m, "reverb.on", 0); setParam(m, "reverb.decay", 4);
+    Buffer b(2, std::vector<float>(static_cast<size_t>(kFs * 2.0), 0.0f)); render(m, b, 256);
+    CHECK(rms(b[0], 86400) > 1e-5);                 // still there after 1.8 s: no sudden end
+    CHECK_NEAR(m.tailSeconds(), idle + 4.0, 0.01);
+    Buffer c(2, std::vector<float>(static_cast<size_t>(kFs * 5.0), 0.0f)); render(m, c, 256);
+    CHECK(rms(c[0], 220000) < 1e-9);
+    CHECK_NEAR(m.tailSeconds(), idle, 1e-9);
+}
+
+TEST("pedals: delay saturation stays inside the general aliasing budget") {
+    // Wet path only, first repeats, tones near the top of a guitar's range; block length as in the amplifier.
+    const int N = 16384;
+    FFT fft; fft.prepare(N);
+    for (double f0 : { 1000.0, 7000.0, 9000.0 }) {
+        const int bin = static_cast<int>(f0 * N / kFs) | 1;
+        Delay d; d.prepare(kFs); d.reset(true, 0.05);
+        Buffer b(1, std::vector<float>(5 * static_cast<size_t>(N)));
+        for (size_t i = 0; i < b[0].size(); ++i) b[0][i] = static_cast<float>(0.5 * std::sin(kTwoPi * static_cast<double>((static_cast<long long>(i) * bin) % N) / N));
+        blocks(b, 32, [&](float** ch, int nch, int n) { d.process(ch, nch, n, true, 0.05, 0.33, 0.5, 1.0, false); });
+        std::vector<std::complex<float>> w(static_cast<size_t>(N));
+        for (int i = 0; i < N; ++i) {
+            const double t = kTwoPi * i / N;
+            w[static_cast<size_t>(i)] = static_cast<float>(b[0][static_cast<size_t>(4 * N + i)] * (0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2 * t) - 0.01168 * std::cos(3 * t)));
+        }
+        fft.forward(w.data());
+        double alias = 0.0;
+        for (int k = 10; k < static_cast<int>(20000.0 * N / kFs); ++k) {
+            int r = k % bin; r = std::min(r, bin - r);
+            if (r > 4) alias = std::max(alias, static_cast<double>(std::abs(w[static_cast<size_t>(k)])));
+        }
+        const double level = db(alias / static_cast<double>(std::abs(w[static_cast<size_t>(bin)])));
+        CHECK_MSG(level < -100.0, std::to_string(f0) + " Hz: " + std::to_string(level));
     }
+}
+
+TEST("pedals: an amplifier state from before the pedalboard loads with every pedal off") {
+    std::ifstream f(std::string(NIGHTRIG_GOLDEN_DIR) + "/amp_state_v1.nrstate"); REQUIRE(f.good());
+    std::stringstream text; text << f.rdbuf();
     NightrigAmp m; for (const char* s : kSwitches) setParam(m, s, 1);
-    CHECK(m.loadState(kept).ok);
+    CHECK(m.loadState(text.str()).ok);
+    CHECK(m.params().getInt(m.params().indexOf("amp.head")) == 3);
     for (const char* s : kSwitches) CHECK_MSG(!m.params().getBool(m.params().indexOf(s)), s);
+}
+
+TEST("golden: pedal reference renders match stored fingerprints") {
+    std::map<std::string, std::vector<double>> now;
+    const auto x = notes(1.0);
+    auto add = [&](const std::string& name, std::initializer_list<std::pair<const char*, float>> settings) {
+        NightrigAmp m; setParam(m, "amp.head", 1); setParam(m, "amp.gain", 3);
+        for (const auto& [id, v] : settings) setParam(m, id, v);
+        m.prepare(kFs, 512, 2);
+        Buffer b(2, std::vector<float>(x.begin(), x.end())); render(m, b, 512);
+        for (auto& ch : b) for (size_t w = 0; w + 2048 <= ch.size(); w += 2048) now[name].push_back(rms(ch, w, w + 2048));
+    };
+    add("comp", { { "comp.on", 1 } });
+    for (int i = 0; i < 2; ++i) add("wah" + std::to_string(i), { { "wah.on", 1 }, { "wah.mode", static_cast<float>(i) }, { "wah.position", 5 } });
+    for (int i = 0; i < kNumDrives; ++i) add("drive" + std::to_string(i), { { "drive.on", 1 }, { "drive.type", static_cast<float>(i) } });
+    for (int i = 0; i < 4; ++i) add("mod" + std::to_string(i), { { "mod.on", 1 }, { "mod.type", static_cast<float>(i) }, { "mod.rate", 3 } });
+    for (int i = 0; i < 2; ++i) add("delay" + std::to_string(i), { { "delay.on", 1 }, { "delay.mode", static_cast<float>(i) }, { "delay.time", 150 }, { "delay.mix", 5 } });
+    for (int i = 0; i < 4; ++i) add("reverb" + std::to_string(i), { { "reverb.on", 1 }, { "reverb.type", static_cast<float>(i) }, { "reverb.mix", 5 } });
+    checkFingerprints(std::string(NIGHTRIG_GOLDEN_DIR) + "/pedal_render_fingerprints.txt", "Pedalboard", now);
 }

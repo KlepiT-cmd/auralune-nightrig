@@ -20,7 +20,14 @@ void DelayLine::prepare(int maxDelay) {
     pos_ = 0;
 }
 
-void DelayLine::clear() noexcept { std::fill(data_.begin(), data_.end(), 0.0f); }
+void DelayLine::clear() noexcept { std::fill(data_.begin() + cleared_, data_.end(), 0.0f); cleared_ = mask_ + 1; }
+
+bool DelayLine::clearSome(int count) noexcept {
+    const int size = mask_ + 1, end = std::min(size, cleared_ + count);
+    std::fill(data_.begin() + cleared_, data_.begin() + end, 0.0f);
+    cleared_ = end;
+    return cleared_ == size;
+}
 
 float DelayLine::read(double delay) const noexcept {
     const int i = static_cast<int>(delay);
@@ -58,7 +65,7 @@ void Modulation::process(float* const* ch, int nch, int n, bool on, int type, do
     mix_.setTarget(static_cast<float>(mix));
     if (snap_) { depth_.setImmediate(depth_.target()); mix_.setImmediate(mix_.target()); snap_ = false; }
     if (!active_.isSmoothing() && active_.current() <= 0.0f) {
-        if (!on) return;
+        if (!on) { warmUp_ = 0; return; }
         if (warmUp_ <= 0 || type != type_) {
             clear();
             type_ = type;
@@ -116,7 +123,7 @@ void Modulation::process(float* const* ch, int nch, int n, bool on, int type, do
 void Delay::prepare(double sampleRate) {
     sr_ = sampleRate;
     for (auto& l : lines_) l.prepare(static_cast<int>(kMaxSeconds * sr_) + 8);
-    for (auto* s : { &send_, &dry_, &wet_, &feedback_, &cross_ }) s->prepare(sr_, 0.030);
+    for (auto* s : { &send_, &dry_, &wet_, &feedback_, &cross_, &tone_ }) s->prepare(sr_, 0.030);
     glide_ = rate(0.080, sr_);
     hpA_ = lowpass(110.0, sr_);
 }
@@ -124,6 +131,7 @@ void Delay::prepare(double sampleRate) {
 void Delay::clear() noexcept {
     for (auto& l : lines_) l.clear();
     low_ = {}; high_ = {};
+    for (auto& t : tape_) t.reset();
 }
 
 void Delay::reset(bool on, double seconds) noexcept {
@@ -141,24 +149,34 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
     wet_.setTarget(wetGain(mix));
     feedback_.setTarget(static_cast<float>(std::min(feedback, 0.95)));
     cross_.setTarget(pingPong && nch > 1 ? 1.0f : 0.0f);
-    if (snap_) { for (auto* s : { &dry_, &wet_, &feedback_, &cross_ }) s->setImmediate(s->target()); snap_ = false; }
+    tone_.setTarget(static_cast<float>(tone));
+    const bool jump = snap_;
+    if (snap_) { for (auto* s : { &dry_, &wet_, &feedback_, &cross_, &tone_ }) s->setImmediate(s->target()); snap_ = false; }
+    // Until the repeats have fallen by 80 dB.
+    const double ring = target * (2.0 + 80.0 / std::max(0.45, -20.0 * std::log10(std::clamp(feedback, 1e-4, 0.95))));
     if (on) {
         if (tail_ <= 0.0) { clear(); time_ = target; } // waking up
-        // Until the repeats have fallen by 80 dB.
-        tail_ = target * (2.0 + 80.0 / std::max(0.45, -20.0 * std::log10(std::clamp(feedback, 1e-4, 0.95))));
+        tail_ = ring;
     } else {
-        if (tail_ <= 0.0 && !dry_.isSmoothing()) return;
-        tail_ -= n;
+        if (tail_ <= 0.0 && !dry_.isSmoothing()) { // idle: wipe the old repeats a little at a time
+            for (auto& l : lines_) l.clearSome(64 * n);
+            return;
+        }
+        tail_ += std::max(0.0, ring - ring_) - n; // longer settings lengthen a tail that is still ringing
     }
-    const double lpA = lowpass(900.0 * std::pow(12.0, tone), sr_);
+    ring_ = ring;
+    const double lpTo = lowpass(900.0 * std::pow(12.0, tone_.skip(n)), sr_);
+    if (jump) lpA_ = lpTo;
+    const double lpStep = (lpTo - lpA_) / n;
     for (int i = 0; i < n; ++i) {
         time_ += glide_ * (target - time_);
+        lpA_ += lpStep;
         const float send = send_.next(), dry = dry_.next(), wet = wet_.next(), fb = feedback_.next(), cross = cross_.next();
         float out[2] = {};
         for (int c = 0; c < nch; ++c) {
             const auto k = static_cast<size_t>(c);
-            const double e = lines_[k].read(std::max(1.0, time_));
-            low_[k] += lpA * (e - low_[k]);
+            const double e = lines_[k].read(std::max(1.0, time_ - 0.5)); // the saturator delays by half a sample
+            low_[k] += lpA_ * (e - low_[k]);
             high_[k] += hpA_ * (low_[k] - high_[k]);
             out[c] = static_cast<float>(low_[k] - high_[k]);
         }
@@ -169,11 +187,12 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
             // Ping-pong: the left side gets the input, each side feeds the other.
             const float in = send * (x + cross * ((c == 0 ? mid : 0.0f) - x));
             const float back = fb * (out[c] + cross * (out[1 - c] - out[c]));
-            const float v = in + back;
-            lines_[static_cast<size_t>(c)].push(v / std::sqrt(1.0f + 0.12f * v * v));
+            constexpr double kTape = 2.9; // gentle limit of the repeats
+            lines_[static_cast<size_t>(c)].push(static_cast<float>(tape_[static_cast<size_t>(c)].process(in + back, kTape, kTape)));
         }
         for (int c = 0; c < nch; ++c) ch[c][i] = dry * ch[c][i] + wet * out[c];
     }
+    lpA_ = lpTo;
 }
 
 // --- Reverb -----------------------------------------------------------------
@@ -197,6 +216,8 @@ void Reverb::prepare(double sampleRate) {
     springState_.assign(static_cast<size_t>(kSpring * stretch_), 0.0);
     for (auto* s : { &send_, &dry_, &wet_ }) s->prepare(sr_, 0.030);
     active_.prepare(sr_, 0.015);
+    logDecay_.prepare(sr_, 0.080);
+    tone_.prepare(sr_, 0.050);
     select(type_);
 }
 
@@ -215,6 +236,7 @@ void Reverb::select(int type) noexcept {
     damp_ = {};
     springLow_ = springLow2_ = inHigh_ = phase_ = 0.0;
     springPos_ = 0;
+    jump_ = true;
 }
 
 void Reverb::reset(bool on, int type) noexcept {
@@ -229,24 +251,33 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
     send_.setTarget(on ? 1.0f : 0.0f);
     dry_.setTarget(on ? dryGain(mix) : 1.0f);
     wet_.setTarget(wetGain(mix));
-    if (snap_) { dry_.setImmediate(dry_.target()); wet_.setImmediate(wet_.target()); snap_ = false; }
+    logDecay_.setTarget(static_cast<float>(std::log(decay)));
+    tone_.setTarget(static_cast<float>(tone));
+    if (snap_) { for (auto* s : { &dry_, &wet_, &logDecay_, &tone_ }) s->setImmediate(s->target()); snap_ = false; }
+    const double ring = 1.4 * decay * sr_;
     if (on) {
         if (tail_ <= 0.0 || (type != type_ && active_.current() <= 0.0f)) {
             if (type != type_) { send_.setImmediate(0.0f); send_.setTarget(1.0f); }
             select(type);
         }
-        tail_ = 1.4 * decay * sr_;
+        tail_ = ring;
     } else {
         if (tail_ <= 0.0 && !dry_.isSmoothing()) return;
-        tail_ -= n;
+        tail_ += std::max(0.0, ring - ring_) - n; // longer settings lengthen a tail that is still ringing
     }
+    ring_ = ring;
     active_.setTarget(type == type_ ? 1.0f : 0.0f); // a new type fades the old tail out first
 
     const auto& v = voice(type_);
-    std::array<double, kLines> gains{}; // each line loses 60 dB per decay time
-    for (size_t i = 0; i < gains.size(); ++i) gains[i] = std::pow(10.0, -3.0 * length_[i] / (decay * sr_));
-    const double damp = lowpass(v.high * std::pow(4.0, tone - 0.6), sr_), hp = lowpass(v.low, sr_), springLp = lowpass(4200.0, sr_);
-    const double level = v.gain * std::pow(1.8 / decay, 0.35); // long decays build up more energy
+    const double seconds = std::exp(logDecay_.skip(n));
+    const double dampTo = lowpass(v.high * std::pow(4.0, tone_.skip(n) - 0.6), sr_);
+    const double gainTo = v.gain * std::pow(1.8 / seconds, 0.35); // long decays build up more energy
+    std::array<double, kLines> lossTo{}, lossStep{}; // each line loses 60 dB per decay time
+    for (size_t i = 0; i < lossTo.size(); ++i) lossTo[i] = std::pow(10.0, -3.0 * length_[i] / (seconds * sr_));
+    if (jump_) { loss_ = lossTo; damping_ = dampTo; gain_ = gainTo; jump_ = false; }
+    for (size_t i = 0; i < lossTo.size(); ++i) lossStep[i] = (lossTo[i] - loss_[i]) / n;
+    const double dampStep = (dampTo - damping_) / n, gainStep = (gainTo - gain_) / n;
+    const double hp = lowpass(v.low, sr_), springLp = lowpass(4200.0, sr_);
     const double lfoStep = 0.7 / sr_, wobble = 0.00012 * sr_;
     const bool spring = type_ == static_cast<int>(ReverbType::Spring);
 
@@ -273,11 +304,13 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
             diffusers_[d].push(static_cast<float>(w));
             x = old - v.diffusion * w;
         }
+        damping_ += dampStep;
+        gain_ += gainStep;
         std::array<double, kLines> y;
         for (size_t l = 0; l < y.size(); ++l) {
             const double lfo = std::sin(kTwoPi * (phase_ + 0.125 * static_cast<double>(l)));
-            const double r = lines_[l].read(length_[l] - 2.0 + wobble * lfo) * gains[l];
-            damp_[l] += damp * (r - damp_[l]);
+            const double r = lines_[l].read(length_[l] - 2.0 + wobble * lfo) * (loss_[l] += lossStep[l]);
+            damp_[l] += damping_ * (r - damp_[l]);
             y[l] = damp_[l];
         }
         phase_ += lfoStep;
@@ -291,12 +324,15 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
                 for (size_t b = a; b < a + span; ++b) { const double p = y[b], q = y[b + span]; y[b] = p + q; y[b + span] = p - q; }
         for (size_t l = 0; l < y.size(); ++l) lines_[l].push(static_cast<float>(y[l] * 0.35355339059327373 + (l % 2 ? -x : x)));
         if (nch > 1) {
-            ch[0][i] = dry * ch[0][i] + static_cast<float>(wet * level * left);
-            ch[1][i] = dry * ch[1][i] + static_cast<float>(wet * level * right);
+            ch[0][i] = dry * ch[0][i] + static_cast<float>(wet * gain_ * left);
+            ch[1][i] = dry * ch[1][i] + static_cast<float>(wet * gain_ * right);
         } else {
-            ch[0][i] = dry * ch[0][i] + static_cast<float>(wet * level * 0.7 * (left + right));
+            ch[0][i] = dry * ch[0][i] + static_cast<float>(wet * gain_ * 0.7 * (left + right));
         }
     }
+    loss_ = lossTo;
+    damping_ = dampTo;
+    gain_ = gainTo;
 }
 
 } // namespace nightrig::pedals

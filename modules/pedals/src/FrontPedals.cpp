@@ -104,6 +104,7 @@ void DrivePedal::OnePole::set(double hz, double fs) noexcept { a = 1.0 - std::ex
 void DrivePedal::setSampleRate(double fs) noexcept {
     fs_ = fs;
     mixStep_ = 1.0 / (0.020 * fs);
+    for (auto* s : { &amountKnob_, &toneKnob_, &levelKnob_ }) s->prepare(fs, 0.030);
     select(type_);
 }
 
@@ -134,16 +135,26 @@ void DrivePedal::process(double* x, int n, bool on, int type, double drive, doub
     }
     const auto& m = driveModels()[static_cast<size_t>(type_)];
     const double target = on && type == type_ ? 1.0 : 0.0;
-    const double wantGain = dbToGain(m.gainMinDb + (m.gainMaxDb - m.gainMinDb) * drive * 0.1);
-    const double wantLevel = dbToGain(m.trimDb) * (std::pow(81.0, level * 0.1) - 1.0) / 8.0; // audio taper, 5 = 1
+    amountKnob_.setTarget(static_cast<float>(drive));
+    toneKnob_.setTarget(static_cast<float>(tone));
+    levelKnob_.setTarget(static_cast<float>(level));
+    if (snap_) for (auto* s : { &amountKnob_, &toneKnob_, &levelKnob_ }) s->setImmediate(s->target());
+    const double wantGain = dbToGain(m.gainMinDb + (m.gainMaxDb - m.gainMinDb) * amountKnob_.skip(n) * 0.1);
+    const double wantLevel = dbToGain(m.trimDb) * (std::pow(81.0, levelKnob_.skip(n) * 0.1) - 1.0) / 8.0; // audio taper, 5 = 1
+    const double slewFrom = slew_.a, toneFrom = tone_.a;
     slew_.set(std::clamp(1.2e6 / wantGain, 2500.0, 20000.0), fs_); // gain-bandwidth of the stage
-    tone_.set(m.toneDark * std::pow(m.toneBright / m.toneDark, tone * 0.1), fs_);
+    tone_.set(m.toneDark * std::pow(m.toneBright / m.toneDark, toneKnob_.skip(n) * 0.1), fs_);
+    const double slewStep = snap_ ? 0.0 : (slew_.a - slewFrom) / n, toneStep = snap_ ? 0.0 : (tone_.a - toneFrom) / n;
+    const double slewTo = slew_.a, toneTo = tone_.a;
     if (snap_) { gain_ = wantGain; level_ = wantLevel; snap_ = false; }
+    else { slew_.a = slewFrom; tone_.a = toneFrom; }
     const double gainStep = (wantGain - gain_) / n, levelStep = (wantLevel - level_) / n;
     const double g2 = dbToGain(m.gain2Db);
     for (int i = 0; i < n; ++i) {
         gain_ += gainStep;
         level_ += levelStep;
+        slew_.a += slewStep;
+        tone_.a += toneStep;
         const double in = inputLow_.low(x[i]);
         double v = slew_.low(bass_.high(in) * gain_);
         if (m.rectify > 0.0) v = 1.6 * couple_.high(std::sqrt(v * v + 0.01) - 0.1);
@@ -156,6 +167,8 @@ void DrivePedal::process(double* x, int n, bool on, int type, double drive, doub
         mix_ = target > mix_ ? std::min(target, mix_ + mixStep_) : std::max(target, mix_ - mixStep_);
         x[i] += smooth(mix_) * (y - x[i]);
     }
+    slew_.a = slewTo;
+    tone_.a = toneTo;
 }
 
 } // namespace nightrig::pedals

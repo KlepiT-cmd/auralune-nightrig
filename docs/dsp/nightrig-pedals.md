@@ -20,7 +20,8 @@ No pedal adds latency: the drive runs inside the head's oversampled section.
 - **Reverb:** eight-line feedback delay network voiced as spring, room, plate or hall. The spring has a chain of 96 all-passes for its chirp.
   Decay is the low-frequency RT60; damping makes the measured broadband value about 20 % shorter.
 
-Delay and reverb ring out when switched off. Loading a preset or changing the reverb type does not carry the old reverb tail over.
+Delay and reverb ring out when switched off, also when a preset switches them off (spillover), and the reported tail
+includes the ring-out. Changing the reverb type fades the old tail out instead.
 
 ## Gain staging
 Drive Level 5 is unity loudness at Drive 5 within ±2.5 dB for a −10 dBFS peak guitar signal (tested); Clean Boost adds its gain on top.
@@ -41,6 +42,10 @@ Strongest non-harmonic component below 20 kHz, relative to the strongest harmoni
 The Silicon and Octave fuzz miss the general budget (−60 / −80 / −100 dBc) in every mode; the test uses −50 / −62 / −72 dBc.
 Higher tones, higher Drive settings and other sample rates have not been recorded.
 
+**Delay repeats** pass a gentle saturator with first-order antiderivative anti-aliasing at the base rate, in every quality mode.
+Delay alone, wet only, 1 / 7 / 9 kHz: −149 / −115 / −109 dBc at −6 dBFS (inside the general budget, tested) and −150 / −91 / −86 dBc
+at 0 dBFS (misses the Ultra figure).
+
 ## CPU
-All six pedals together, block 256 at 48 kHz, one core, amplifier included: Eco 4.9–8.3 %, Normal 6.5–11.5 %, Ultra 9.1–18.2 %
-(`nightrig-bench nightrig.amp pedals`); without pedals 2.6–4.4 %, 3.9–6.8 %, 6.4–12.1 % in the same run.
+All six pedals together, block 256 at 48 kHz, one core, amplifier included: Eco 5.2–8.1 %, Normal 6.6–9.5 %, Ultra 9.5–14.7 %
+(`nightrig-bench nightrig.amp pedals`; single runs vary by a few percent points). Without pedals see `nightrig-amp.md`.

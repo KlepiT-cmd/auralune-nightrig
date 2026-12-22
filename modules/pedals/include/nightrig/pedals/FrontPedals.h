@@ -72,6 +72,7 @@ private:
     int type_ = 0;
     bool snap_ = true;
     double gain_ = 1.0, level_ = 1.0, mix_ = 0.0, mixStep_ = 0.0;
+    LinearSmoother amountKnob_, toneKnob_, levelKnob_;
     OnePole inputLow_, bass_, slew_, couple_, tone_, dc_;
     BiquadCoeffs bell_;
     double b1_ = 0.0, b2_ = 0.0;

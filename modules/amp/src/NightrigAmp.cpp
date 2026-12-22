@@ -102,11 +102,11 @@ NightrigAmp::NightrigAmp() : params_(makeSpecs()) {
 
 double NightrigAmp::tailSeconds() const noexcept {
     double tail = 0.15; // the cabinet
-    if (params_.getBool(idx_.delayOn)) { // repeats down to -60 dB
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
         const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
         tail += params_.get(idx_.delayTime) * 0.001 * (1.0 + 60.0 / loss);
     }
-    if (params_.getBool(idx_.reverbOn)) tail += params_.get(idx_.reverbDecay);
+    if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
     return tail;
 }
 
@@ -120,6 +120,8 @@ void NightrigAmp::processSpace(float* const* ch, int nch, int n) noexcept {
     delay_.process(ch, nch, n, params_.getBool(idx_.delayOn), p(idx_.delayTime) * 0.001, p(idx_.delayFeedback) * 0.095, p(idx_.delayTone) * 0.1,
                    p(idx_.delayMix) * 0.1, params_.getInt(idx_.delayMode) == 1);
     reverb_.process(ch, nch, n, params_.getBool(idx_.reverbOn), params_.getInt(idx_.reverbType), p(idx_.reverbDecay), p(idx_.reverbTone) * 0.1, p(idx_.reverbMix) * 0.1);
+    delayRinging_.store(delay_.ringing(), std::memory_order_relaxed);
+    reverbRinging_.store(reverb_.ringing(), std::memory_order_relaxed);
 }
 
 void NightrigAmp::prepare(double sampleRate, int maxBlockSize, int numChannels) {
@@ -335,7 +337,10 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
         const float m = cabMix_.next(), direct = mono_[static_cast<size_t>(i)];
         for (int c = 0; c < nch; ++c) ch[c][i] = direct + m * (wet_[static_cast<size_t>(c)][static_cast<size_t>(i)] - direct);
     }
-    processSpace(ch, nch, n);
+    for (int start = 0; start < n; start += kControlInterval) {
+        float* part[2] = { ch[0] + start, nch > 1 ? ch[1] + start : nullptr };
+        processSpace(part, nch, std::min(kControlInterval, n - start));
+    }
     for (int i = 0; i < n; ++i) {
         const float g = outGain_.next();
         for (int c = 0; c < nch; ++c) {
