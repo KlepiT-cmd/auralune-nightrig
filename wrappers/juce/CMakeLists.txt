@@ -40,9 +40,9 @@ target_include_directories(nightrig_ui PUBLIC ${PROJECT_SOURCE_DIR}/ui/include $
 target_link_libraries(nightrig_ui PUBLIC juce::juce_gui_basics)
 target_compile_definitions(nightrig_ui PUBLIC JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
 
-# nightrig_add_plugin(<target> MODULE <id> NAME <product> CODE <4cc> ENTRY <cpp>)
+# nightrig_add_plugin(<target> NAME <product> CODE <4cc> ENTRY <cpp> VST3 <categories> AAX <category> CLAP <features>)
 function(nightrig_add_plugin target)
-    cmake_parse_arguments(P "" "MODULE;NAME;CODE;ENTRY" "" ${ARGN})
+    cmake_parse_arguments(P "" "NAME;CODE;ENTRY;AAX" "VST3;CLAP" ${ARGN})
     juce_add_plugin(${target}
         PRODUCT_NAME "${P_NAME}"
         COMPANY_NAME "Auralune"
@@ -57,11 +57,12 @@ function(nightrig_add_plugin target)
         COPY_PLUGIN_AFTER_BUILD FALSE
         ICON_BIG ${PROJECT_SOURCE_DIR}/ui/assets/icons/auralune-nightrig-icon-512.png
         ICON_SMALL ${PROJECT_SOURCE_DIR}/ui/assets/icons/auralune-nightrig-icon-128.png
-        VST3_CATEGORIES Fx EQ
+        VST3_CATEGORIES ${P_VST3}
         AU_MAIN_TYPE kAudioUnitType_Effect
-        AAX_CATEGORY AAX_ePlugInCategory_EQ)
+        AAX_CATEGORY ${P_AAX})
     target_sources(${target} PRIVATE ${P_ENTRY}
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/NightrigProcessor.cpp
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/AmpEditor.cpp
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/EqEditor.cpp)
     target_compile_definitions(${target} PUBLIC
         JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
@@ -69,9 +70,26 @@ function(nightrig_add_plugin target)
         juce::juce_audio_utils juce::juce_audio_processors
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
     if(NIGHTRIG_BUILD_CLAP)
-        clap_juce_extensions_plugin(TARGET ${target} CLAP_ID "com.auralune.nightrig.${P_CODE}" CLAP_FEATURES audio-effect equalizer stereo)
+        clap_juce_extensions_plugin(TARGET ${target} CLAP_ID "com.auralune.nightrig.${P_CODE}" CLAP_FEATURES ${P_CLAP})
     endif()
 endfunction()
 
-nightrig_add_plugin(NightrigEQ MODULE nightrig.eq NAME "Nightrig EQ" CODE NrEq
-                    ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Eq.cpp)
+nightrig_add_plugin(NightrigEQ NAME "Nightrig EQ" CODE NrEq
+                    ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Eq.cpp
+                    VST3 Fx EQ AAX AAX_ePlugInCategory_EQ CLAP audio-effect equalizer stereo)
+nightrig_add_plugin(NightrigAmp NAME "Nightrig Amp" CODE NrAm
+                    ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Amp.cpp
+                    VST3 Fx Distortion AAX AAX_ePlugInCategory_Harmonic CLAP audio-effect distortion stereo)
+
+option(NIGHTRIG_BUILD_WRAPPER_TESTS "Build the wrapper/editor tests (ctest)" OFF)
+if(NIGHTRIG_BUILD_WRAPPER_TESTS)
+    enable_testing()
+    juce_add_console_app(nightrig_wrapper_tests PRODUCT_NAME "nightrig_wrapper_tests")
+    target_sources(nightrig_wrapper_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/test_wrapper.cpp
+        src/NightrigProcessor.cpp src/AmpEditor.cpp src/EqEditor.cpp)
+    target_include_directories(nightrig_wrapper_tests PRIVATE src ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(nightrig_wrapper_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+    target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets
+        juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
+    add_test(NAME wrapper COMMAND nightrig_wrapper_tests)
+endif()

@@ -3,7 +3,8 @@
 
 Fails the build if:
   * a third-party amp/pedal/DAW brand name appears in shipped sources, presets,
-    UI or content (internal research notes under docs/research/ are exempt);
+    UI or content (internal research notes under docs/research/ and the amp
+    name table of ADR 0004 are exempt);
   * SDK, signing or PACE/iLok material is committed;
   * audio content (wav/aiff/flac/nam/ir) exists without a licence file next to it
     or a matching entry in docs/licences/.
@@ -21,6 +22,8 @@ BRANDS = [
     "shure", "sennheiser", "neumann", "royer", "tr-808", "tr-909", "tr-606", "linndrum", "linn ", "avid", "pro tools",
     "image-line", "fl studio", "fruity", "fabfilter", "pro-q", "soundtoys", "valhalla", "universal audio",
 ]
+# The one file that may name real amplifiers, as plain text (docs/adr/0004-amp-names.md).
+NAME_TABLE = pathlib.PurePath("modules/amp/include/nightrig/amp/HeadNames.h")
 ALLOWED_PHRASES = ["pro tools compatibility", "pro tools (aax)"]  # host names in docs/tests are fine; not shipped strings
 FORBIDDEN_PATHS = re.compile(r"(aax[-_]?sdk|vst2[-_]?sdk|(^|[/_-])pace([/_.-]|$)|ilok|wraptool|\.p12$|\.pfx$|\.mobileprovision$)", re.I)
 AUDIO_EXT = {".wav", ".aif", ".aiff", ".flac", ".nam", ".ir"}
@@ -40,7 +43,7 @@ def main() -> int:
             lic = path.with_suffix(path.suffix + ".licence.md")
             if not lic.exists():
                 errors.append(f"audio content without licence file: {rel} (expected {lic.name})")
-        if rel.parts[0] in SHIPPED and path.suffix.lower() in TEXT_EXT:
+        if rel.parts[0] in SHIPPED and path.suffix.lower() in TEXT_EXT and rel != NAME_TABLE:
             text = path.read_text(encoding="utf-8", errors="ignore").lower()
             for brand in BRANDS:
                 for m in re.finditer(r"\b" + re.escape(brand.strip()) + r"\b", text):

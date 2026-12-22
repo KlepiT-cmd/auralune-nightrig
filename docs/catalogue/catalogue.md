@@ -30,6 +30,10 @@ below were **approved by the owner on 2026-12-17**. Exceptions under review: see
 
 ## Nightrig Amp (§4.2, §4.7.8)
 
+Module id `nightrig.amp`. First version: 8 heads (Tweed 57, Clean 65, Chime 63, Crunch 68, Hot-Rod 85,
+Modern British, Modern American, Boutique High-Gain), 7 cabinets, 3 microphones, user IR import, noise gate.
+The UI shows real make and model as text next to the archetype (ADR 0004).
+
 Amp heads:
 American Tweed 57 · American Clean 65 · American Silver 72 · British Chime 63 (Class A) ·
 British Crunch 68 · British Hot-Rod 85 · Modern American High-Gain · Modern British High-Gain ·
