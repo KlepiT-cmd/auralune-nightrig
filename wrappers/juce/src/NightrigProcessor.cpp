@@ -1,7 +1,10 @@
 #include "NightrigProcessor.h"
+#include "AmpEditor.h"
 #include "EqEditor.h"
+#include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 
 namespace nightrig::juce_wrapper {
 
@@ -118,7 +121,7 @@ void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
 }
 
 void NightrigProcessor::getStateInformation(juce::MemoryBlock& dest) {
-    const auto text = module_->saveState();
+    const auto text = saveStateText();
     dest.replaceAll(text.data(), text.size());
 }
 
@@ -128,13 +131,47 @@ void NightrigProcessor::setStateInformation(const void* data, int size) {
 
 bool NightrigProcessor::loadStateText(const std::string& text) {
     auto scratch = createModule(module_->moduleId());
-    if (!scratch->loadState(text).ok) return false;
+    const auto loaded = scratch->loadState(text);
+    if (!loaded.ok) return false;
+    if (const auto ir = loaded.meta.find("ir.path"); ir != loaded.meta.end()) {
+        const auto path = juce::String::fromUTF8(ir->second.c_str());
+        if (juce::File::isAbsolutePath(path) && (juce::File(path) != irFile() || !irLoaded())) loadIrFile(juce::File(path));
+    }
     for (size_t i = 0; i < params_.size(); ++i)
         params_[i]->setValueNotifyingHost(params_[i]->convertTo0to1(scratch->params().get(static_cast<int>(i))));
     return true;
 }
 
+std::string NightrigProcessor::saveStateText(StateMap meta) const {
+    // The host parameters are the truth: without running audio the module has not seen them yet.
+    for (size_t i = 0; i < params_.size(); ++i)
+        module_->params().set(static_cast<int>(i), params_[i]->convertFrom0to1(params_[i]->getValue()));
+    if (irFile() != juce::File()) meta["ir.path"] = irFile().getFullPathName().toStdString();
+    return module_->saveState(meta);
+}
+
+juce::File NightrigProcessor::irFile() const { const juce::ScopedLock lock(irLock_); return irFile_; }
+
+bool NightrigProcessor::loadIrFile(const juce::File& file) {
+    auto* amp = dynamic_cast<amp::NightrigAmp*>(module_.get());
+    if (amp == nullptr) return false;
+    { const juce::ScopedLock lock(irLock_); irFile_ = file; }
+    irLoaded_ = false;
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || !(reader->sampleRate > 0.0)) { amp->setUserIr({}, 0.0); return false; }
+    const int n = static_cast<int>(juce::jmin<juce::int64>(reader->lengthInSamples, static_cast<juce::int64>(reader->sampleRate)));
+    juce::AudioBuffer<float> buffer(static_cast<int>(reader->numChannels), n);
+    reader->read(&buffer, 0, n, 0, true, true);
+    const auto* d = buffer.getReadPointer(0);
+    amp->setUserIr(std::vector<float>(d, d + n), reader->sampleRate);
+    irLoaded_ = true;
+    return true;
+}
+
 juce::AudioProcessorEditor* NightrigProcessor::createEditor() {
+    if (dynamic_cast<amp::NightrigAmp*>(module_.get()) != nullptr) return new AmpEditor(*this);
     if (dynamic_cast<eq::NightrigEq*>(module_.get()) != nullptr) return new EqEditor(*this);
     return new juce::GenericAudioProcessorEditor(*this);
 }

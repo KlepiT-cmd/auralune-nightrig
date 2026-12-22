@@ -42,7 +42,13 @@ public:
 
     /** Load a NIGHTRIG-STATE text (preset) and push it to host parameters. */
     bool loadStateText(const std::string& text);
-    std::string saveStateText() const { return module_->saveState(); }
+    std::string saveStateText(StateMap meta = {}) const;
+
+    /** Read a cabinet impulse response from disk (message thread). The path is
+        saved with the state; the audio itself stays in the user's file. */
+    bool loadIrFile(const juce::File& file);
+    juce::File irFile() const;
+    bool irLoaded() const { return irLoaded_.load(); }
 
     // In-plugin undo history (CLAUDE.md §5).
     juce::UndoManager& undoManager() noexcept { return undo_; }
@@ -57,6 +63,9 @@ private:
     std::vector<std::atomic<float>*> raw_;
     std::unique_ptr<Worker> worker_;
     juce::UndoManager undo_;
+    juce::CriticalSection irLock_;          // never taken on the audio thread
+    juce::File irFile_;
+    std::atomic<bool> irLoaded_{ false };
 };
 
 } // namespace nightrig::juce_wrapper

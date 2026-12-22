@@ -39,6 +39,7 @@ jobs:
         run: |
           bin=$(find build/dev -type f \( -name nightrig-bench -o -name nightrig-bench.exe \) | head -1)
           "$bin"
+          "$bin" nightrig.amp
 
   plugins:
     name: Plugins + pluginval (${{ matrix.os }})

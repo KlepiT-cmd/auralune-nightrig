@@ -8,8 +8,37 @@
 
 using namespace nightrig;
 
+// Amp: every head on its last (highest-gain) channel, cabinet and room on.
+static int benchAmp() {
+    const double sr = 48000.0; const int block = 256, seconds = 4, total = static_cast<int>(sr) * seconds;
+    std::printf("module nightrig.amp, %d s @ 48 kHz, block %d\n%-28s %-8s %10s %10s\n", seconds, block, "head", "quality", "CPU %", "latency");
+    const char* qn[] = { "Eco", "Normal", "Ultra" };
+    const int heads = static_cast<int>(createModule("nightrig.amp")->params().spec(createModule("nightrig.amp")->params().indexOf("amp.head")).choices.size());
+    for (int h = 0; h < heads; ++h)
+        for (int q = 0; q < 3; ++q) {
+            auto m = createModule("nightrig.amp");
+            auto& p = m->params();
+            p.set(p.indexOf("amp.head"), static_cast<float>(h)); p.set(p.indexOf("amp.mode"), 2); p.set(p.indexOf("quality"), static_cast<float>(q));
+            m->prepare(sr, block, 2);
+            std::vector<float> l(static_cast<size_t>(block)), r(l);
+            float* ch[2] = { l.data(), r.data() };
+            uint32_t seed = 1;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int pos = 0; pos < total; pos += block) {
+                for (auto& v : l) { seed = seed * 1664525u + 1013904223u; v = static_cast<float>(seed >> 9) / 8388608.0f - 0.5f; }
+                r = l;
+                ProcessContext ctx; ctx.channels = ch; ctx.numChannels = 2; ctx.numSamples = block;
+                m->process(ctx);
+            }
+            const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("%-28s %-8s %9.2f%% %6d smp\n", p.spec(p.indexOf("amp.head")).choices[static_cast<size_t>(h)].c_str(), qn[q], 100.0 * el / seconds, m->latencySamples());
+        }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const std::string id = argc > 1 ? argv[1] : "nightrig.eq";
+    if (id == "nightrig.amp") return benchAmp();
     const double sr = 48000.0; const int block = 256, seconds = 10, total = static_cast<int>(sr) * seconds;
     std::printf("module %s, %d s stereo @ 48 kHz, block %d, all bands on\n", id.c_str(), seconds, block);
     std::printf("%-10s %-8s %10s %10s\n", "phase", "quality", "CPU %", "latency");

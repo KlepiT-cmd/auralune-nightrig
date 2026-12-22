@@ -1,17 +1,18 @@
-# Nightrig EQ – Windows telepítés és saját fordítás
+# Nightrig – Windows telepítés és saját fordítás
 
-Jelenleg csak a **Nightrig EQ** létezik. A többi effekt (amp, cab, dob stb.) még nincs megírva.
+A csomagban két plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák) és a **Nightrig EQ**.
 
 ## A) Kész csomag telepítése (GitHub Actions-ből letöltött zip)
 
 A zipben ez van:
 
-- `Nightrig EQ.vst3` – a VST3 plugin (ez egy mappa, így kell másolni, egyben)
-- `Nightrig EQ.exe` – önálló program, DAW nélkül is fut
-- `Nightrig EQ.clap` – CLAP plugin (ha a DAW-od ismeri, pl. Bitwig, Reaper)
+- `Nightrig Amp.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
+- `Nightrig Amp.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
+- `*.clap` – CLAP pluginok (ha a DAW-od ismeri, pl. Bitwig, Reaper)
+- `presets` – gyári presetek, a plugin *Load* gombjával tölthetők be
 
 1. Csomagold ki a zipet.
-2. Másold a `Nightrig EQ.vst3` mappát ide:
+2. Másold a `.vst3` mappákat ide:
    `C:\Program Files\Common Files\VST3\`
    (rendszergazdai jogot kér, engedd meg).
 3. CLAP-hoz: `C:\Program Files\Common Files\CLAP\` (ha nincs ilyen mappa, hozd létre).
@@ -20,10 +21,19 @@ A zipben ez van:
    - **Ableton Live**: Settings → Plug-ins → *VST3 Plug-In System Folders* bekapcsolva → *Rescan*.
    - **FL Studio**: Options → Manage plugins → *Find plugins*.
    - **Cubase / Studio One**: magától megtalálja indításkor.
-5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a plugin neve **Nightrig EQ**.
+5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp** és **Nightrig EQ**.
 
 Az önálló `.exe`-t elég dupla kattintással indítani. Első indításkor az *Options / Audio settings*
 menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
+
+### Gitár a Nightrig Ampba
+
+- A gitárt a hangkártya **Hi-Z / Inst** bemenetébe dugd. A plugin alapból az 1. bemenetet (bal csatorna)
+  használja; ha a 2.-ba dugtad, az *INPUT* részen állítsd át.
+- Az önálló programban felül sárga csík jelzi, hogy a bemenet némítva van. Kattints a *Settings...* gombra, és
+  vedd ki a pipát a *Mute audio input* elől (fejhallgatóval próbáld, hogy ne gerjedjen).
+- Úgy állítsd be a hangkártya gainjét, hogy erős pengetésnél a bemeneti mérő nagyjából a kétharmadáig menjen.
+- Késleltetés ellen ASIO illesztőt és 64–128 mintás puffert válassz.
 
 **Windows SmartScreen** figyelmeztethet, mert a fájl nincs aláírva: *További információ → Futtatás mindenképp*.
 
@@ -33,7 +43,7 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
    https://visualstudio.microsoft.com/vs/community/
    A telepítőben pipáld be: **„Desktop development with C++"** (ebben benne van a CMake is).
 2. Telepítsd a **Git for Windows**-t: https://git-scm.com/download/win
-3. Csomagold ki a `auralune-nightrig-phase0.zip`-et például ide: `C:\dev\nightrig`.
+3. Töltsd le a forrást a GitHubról (*Code → Download ZIP*, a `develop` ágról), és csomagold ki például ide: `C:\dev\nightrig`.
 4. Start menü → **„x64 Native Tools Command Prompt for VS 2022"**, majd:
 
    ```
@@ -44,9 +54,9 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 
    Az első futás letölti a JUCE-t (internet kell), ez pár perc. A fordítás 5–15 perc.
 5. A kész fájlok itt lesznek:
-   - `build-plugins\wrappers\juce\NightrigEQ_artefacts\Release\VST3\Nightrig EQ.vst3`
-   - `build-plugins\wrappers\juce\NightrigEQ_artefacts\Release\Standalone\Nightrig EQ.exe`
-   - `build-plugins\wrappers\juce\NightrigEQ_artefacts\Release\CLAP\Nightrig EQ.clap`
+   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigEQ_artefacts`)
+   - `...\Release\Standalone\Nightrig Amp.exe`
+   - `...\Release\CLAP\Nightrig Amp.clap`
 6. Telepítés: lásd fent az A) rész 2–5. lépését.
 
 Ha hibát ír ki a fordítás, másold be a hibaüzenet utolsó 30 sorát, és megnézem.

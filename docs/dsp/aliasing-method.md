@@ -24,4 +24,5 @@ aliasing measured and recorded per module in this folder (`<module>.md`).
 ## Records
 | Module | Nonlinear stages | Result |
 |---|---|---|
+| Nightrig Amp | up to 5 triodes, phase inverter, push-pull output | see `nightrig-amp.md`: 1 kHz ≤ −71 dBc at Normal, high-gain heads miss the 5 and 10 kHz budget |
 | Nightrig EQ | none (linear filters; dynamic gain is a slow control signal) | N/A — documented in `nightrig-eq.md` |
