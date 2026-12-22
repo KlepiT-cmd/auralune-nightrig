@@ -62,7 +62,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!stateFile.empty()) {
-        std::ifstream f(stateFile); std::stringstream ss; ss << f.rdbuf();
+        std::ifstream f(stateFile);
+        if (!f) { std::fprintf(stderr, "cannot read state file: %s\n", stateFile.c_str()); return 1; }
+        std::stringstream ss; ss << f.rdbuf();
         const auto r = module->loadState(ss.str());
         if (!r.ok) { std::fprintf(stderr, "state: %s\n", r.error.c_str()); return 1; }
     }
@@ -96,7 +98,17 @@ int main(int argc, char** argv) {
     for (auto& c : wav.channels) c.erase(c.begin(), c.begin() + latency);
 
     if (!tools::writeWav(out, wav, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
-    if (!saveState.empty()) { std::ofstream f(saveState); f << module->saveState(); }
+    std::printf("wrote %s\n", out.c_str());
+    if (!saveState.empty()) {
+        // RD-H1: open, write and close are all checked; a failed state save is an error.
+        std::ofstream f(saveState, std::ios::binary);
+        if (f) { f << module->saveState(); f.close(); }
+        if (!f) {
+            std::fprintf(stderr, "cannot write state file: %s (the WAV %s was written)\n", saveState.c_str(), out.c_str());
+            return 1;
+        }
+        std::printf("wrote %s\n", saveState.c_str());
+    }
     std::printf("rendered %d frames x %d ch @ %.0f Hz, latency %d samples\n", wav.numFrames(), nch, wav.sampleRate, latency);
     if (hash) std::printf("hash %016llx\n", static_cast<unsigned long long>(tools::hashAudio(wav)));
     return 0;

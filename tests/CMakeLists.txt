@@ -35,3 +35,12 @@ endif()
 if(TARGET nightrig-render)
     add_test(NAME render_cli COMMAND nightrig-render --list)
 endif()
+
+# RD-H1: nightrig-render reports a failed state save with a non-zero exit code.
+if(TARGET nightrig-render)
+    add_executable(nightrig_render_cli_tests TestMain.cpp test_render_cli.cpp)
+    target_link_libraries(nightrig_render_cli_tests PRIVATE nightrig_wav)
+    target_compile_definitions(nightrig_render_cli_tests PRIVATE NIGHTRIG_RENDER_EXE="$<TARGET_FILE:nightrig-render>")
+    add_dependencies(nightrig_render_cli_tests nightrig-render)
+    add_test(NAME render_cli_errors COMMAND nightrig_render_cli_tests)
+endif()
