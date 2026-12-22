@@ -223,3 +223,74 @@ TEST("eq: linear-phase quality switch keeps wet, dry and reported latency aligne
         }
     }
 }
+
+// NR-01: the quality switch itself must be continuous — no dropout while the
+// new kernel fills, no jump in the dry (bypass/delta) path. Continuous tone,
+// switch at sample 16384, 6 directions x normal / bypass / delta = 18 runs.
+TEST("eq: linear-phase quality switch is continuous: no dropout, no jump (NR-01)") {
+    const int qs[3] = { 0, 1, 2 };
+    const int frames = 16384 + 24000, switchAt = 16384;
+    for (int from : qs) for (int to : qs) {
+        if (from == to) continue;
+        for (int mode = 0; mode < 3; ++mode) { // 0 normal, 1 bypass, 2 delta
+            const std::string tag = std::to_string(from) + "->" + std::to_string(to) + (mode == 0 ? " normal" : mode == 1 ? " bypass" : " delta");
+            eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(from));
+            if (mode == 1) setParam(m, "bypass", 1);
+            if (mode == 2) setParam(m, "delta", 1);
+            m.prepare(kSr, 256, 1);
+            Buffer x(1, std::vector<float>(static_cast<size_t>(frames)));
+            for (int i = 0; i < frames; ++i)
+                x[0][static_cast<size_t>(i)] = 0.5f * static_cast<float>(std::cos(kTwoPi * 992.1875 * (i - 12544) / kSr));
+            Buffer a(1, std::vector<float>(x[0].begin(), x[0].begin() + switchAt));
+            Buffer b(1, std::vector<float>(x[0].begin() + switchAt, x[0].end()));
+            render(m, a, 256);
+            setParam(m, "quality", static_cast<float>(to));
+            render(m, b, 256);
+            std::vector<float> y(a[0]); y.insert(y.end(), b[0].begin(), b[0].end());
+
+            CHECK_MSG(m.latencySamples() == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(to)) / 2, tag + " final latency");
+            const int start = eq::kLinearBlock + eq::kMaxKernel; // past the initial fill at any quality
+            double maxStep = 0.0, maxAbs = 0.0;
+            int run = 0, longestQuiet = 0;
+            for (int i = start; i < frames; ++i) {
+                const double v = y[static_cast<size_t>(i)];
+                maxStep = std::max(maxStep, std::fabs(v - static_cast<double>(y[static_cast<size_t>(i - 1)])));
+                maxAbs = std::max(maxAbs, std::fabs(v));
+                run = std::fabs(v) < 0.01 ? run + 1 : 0;
+                longestQuiet = std::max(longestQuiet, run);
+            }
+            bool finite = true; for (float v : y) finite &= std::isfinite(v);
+            CHECK_MSG(finite, tag + " finite");
+            if (mode == 2) {
+                // flat EQ: wet == delayed dry before, during and after the switch
+                CHECK_MSG(maxAbs < 1e-3, tag + " delta residue " + std::to_string(maxAbs));
+            } else {
+                // steady tone step is 0.0649; the latency crossfade may add at most 1/480 per sample
+                CHECK_MSG(maxStep < 0.075, tag + " max step " + std::to_string(maxStep));
+                CHECK_MSG(longestQuiet <= 48, tag + " quiet run " + std::to_string(longestQuiet) + " samples");
+            }
+        }
+    }
+}
+
+TEST("eq: rapid quality changes in linear phase settle on the last one with aligned latency (NR-01)") {
+    eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", 0);
+    m.prepare(kSr, 128, 2);
+    const int seq[] = { 2, 1, 0, 2, 0, 1 };
+    bool finite = true;
+    for (int q : seq) {
+        setParam(m, "quality", static_cast<float>(q));
+        auto blk = noise(2, 1500, static_cast<uint32_t>(q + 7));
+        render(m, blk, 128);
+        for (auto& ch : blk) for (float v : ch) finite &= std::isfinite(v);
+    }
+    CHECK(finite);
+    Buffer silence(2, std::vector<float>(12000, 0.0f));
+    render(m, silence, 128);
+    const int lat = m.latencySamples();
+    CHECK(lat == eq::kLinearBlock + eq::linearKernelLength(QualityMode::Normal) / 2);
+    Buffer imp(2, std::vector<float>(8000, 0.0f)); imp[0][0] = imp[1][0] = 1.0f;
+    render(m, imp, 128);
+    int peak = 0; for (int i = 1; i < 8000; ++i) if (std::fabs(imp[0][static_cast<size_t>(i)]) > std::fabs(imp[0][static_cast<size_t>(peak)])) peak = i;
+    CHECK_MSG(peak == lat, "impulse at " + std::to_string(peak) + ", reported " + std::to_string(lat));
+}

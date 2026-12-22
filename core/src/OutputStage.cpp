@@ -22,6 +22,7 @@ void OutputStage::prepare(double sampleRate, int maxBlock, int numChannels, int 
 void OutputStage::reset() noexcept {
     for (auto& r : ring_) std::fill(r.begin(), r.end(), 0.0f);
     writePos_ = 0;
+    fadeLen_ = fadePos_ = 0;
     msIn_ = msOut_ = 0.0;
     matchGain_.setImmediate(1.0f);
 }
@@ -31,25 +32,49 @@ void OutputStage::snapTo(bool bypass, bool delta) noexcept {
     deltaMix_.setImmediate(delta ? 1.0f : 0.0f);
 }
 
-void OutputStage::setLatency(int samples) noexcept {
-    latency_ = std::clamp(samples, 0, ringSize_ - maxBlock_ - 1);
+void OutputStage::setLatency(int samples, int fadeSamples) noexcept {
+    const int next = std::clamp(samples, 0, ringSize_ - maxBlock_ - 1);
+    if (fadeSamples > 0 && next != latency_) {
+        fadeFrom_ = latency_;
+        fadeLen_ = fadeSamples;
+        fadePos_ = 0;
+    } else {
+        fadeLen_ = 0;
+    }
+    latency_ = next;
 }
 
 void OutputStage::captureDry(const float* const* in, int numChannels, int n) noexcept {
     const int chs = std::min(numChannels, channels_);
+    const bool fading = fadeLen_ > 0;
     for (int c = 0; c < chs; ++c) {
         auto& ring = ring_[static_cast<size_t>(c)];
         auto& dry = dry_[static_cast<size_t>(c)];
         int w = writePos_;
         int r = (writePos_ - latency_ + ringSize_) % ringSize_;
+        int rOld = (writePos_ - fadeFrom_ + ringSize_) % ringSize_;
         for (int i = 0; i < n; ++i) {
             ring[static_cast<size_t>(w)] = in[c][i];
-            dry[static_cast<size_t>(i)] = ring[static_cast<size_t>(r)];
+            float v = ring[static_cast<size_t>(r)];
+            if (fading) {
+                const int k = fadePos_ + i;
+                if (k < fadeLen_) {
+                    const float a = static_cast<float>(k + 1) / static_cast<float>(fadeLen_);
+                    const float old = ring[static_cast<size_t>(rOld)];
+                    v = old + a * (v - old);
+                }
+            }
+            dry[static_cast<size_t>(i)] = v;
             if (++w == ringSize_) w = 0;
             if (++r == ringSize_) r = 0;
+            if (++rOld == ringSize_) rOld = 0;
         }
     }
     writePos_ = (writePos_ + n) % ringSize_;
+    if (fading) {
+        fadePos_ += n;
+        if (fadePos_ >= fadeLen_) fadeLen_ = fadePos_ = 0;
+    }
 }
 
 float OutputStage::matchGainDb() const noexcept { return gainToDb(matchGain_.current()); }
