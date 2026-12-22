@@ -18,6 +18,7 @@ void DelayLine::prepare(int maxDelay) {
     data_.assign(static_cast<size_t>(size), 0.0f);
     mask_ = size - 1;
     pos_ = 0;
+    cleared_ = size; // assign() left it silent
 }
 
 void DelayLine::clear() noexcept { std::fill(data_.begin() + cleared_, data_.end(), 0.0f); cleared_ = mask_ + 1; }
@@ -162,7 +163,7 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
             for (auto& l : lines_) l.clearSome(64 * n);
             return;
         }
-        tail_ += std::max(0.0, ring - ring_) - n; // longer settings lengthen a tail that is still ringing
+        tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay, Time and Feedback while ringing
     }
     ring_ = ring;
     const double lpTo = lowpass(900.0 * std::pow(12.0, tone_.skip(n)), sr_);
@@ -263,7 +264,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
         tail_ = ring;
     } else {
         if (tail_ <= 0.0 && !dry_.isSmoothing()) return;
-        tail_ += std::max(0.0, ring - ring_) - n; // longer settings lengthen a tail that is still ringing
+        tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay, Time and Feedback while ringing
     }
     ring_ = ring;
     active_.setTarget(type == type_ ? 1.0f : 0.0f); // a new type fades the old tail out first

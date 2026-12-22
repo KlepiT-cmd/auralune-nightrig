@@ -183,7 +183,7 @@ TEST("pedals: every switch and type change is click-free, off is bit-identical t
     // Continuous controls: a sudden full move is the worst case of automation.
     const size_t firstControl = changes.size();
     for (const auto& c : { Change{ "reverb.decay", 8, 0.2f, "reverb.on" }, Change{ "reverb.decay", 0.5f, 8, "reverb.on" }, Change{ "reverb.tone", 0, 10, "reverb.on" },
-                           Change{ "drive.level", 3, 7, "drive.on" }, Change{ "drive.gain", 0, 5, "drive.on" }, Change{ "drive.tone", 0, 10, "drive.on" },
+                           Change{ "drive.level", 3, 7, "drive.on" }, Change{ "drive.level", 7, 4, "drive.on" }, Change{ "drive.gain", 0, 5, "drive.on" }, Change{ "drive.tone", 0, 10, "drive.on" },
                            Change{ "delay.tone", 0, 10, "delay.on" }, Change{ "delay.mix", 0, 5, "delay.on" }, Change{ "comp.level", 3, 7, "comp.on" } }) changes.push_back(c);
     for (int block : { 64, 2048, 4096 }) for (size_t k = 0; k < changes.size(); ++k) {
         const auto& ch = changes[k];
@@ -231,6 +231,27 @@ TEST("pedals: each one changes the amplifier's sound; latency stays, tail is rep
     NightrigAmp m; const double cab = m.tailSeconds();
     setParam(m, "reverb.on", 1); setParam(m, "reverb.decay", 5); CHECK_NEAR(m.tailSeconds(), cab + 5.0, 0.01);
     setParam(m, "delay.on", 1); setParam(m, "delay.feedback", 10); CHECK(m.tailSeconds() > cab + 20.0);
+}
+
+TEST("pedals: changing the sample rate of a used instance equals a fresh one") {
+    for (float on : { 0.0f, 1.0f }) {
+        NightrigAmp used; for (const char* s : kSwitches) setParam(used, s, on);
+        for (double sr : { 48000.0, 192000.0, 96000.0, 48000.0, 44100.0, 88200.0, 44100.0 }) {
+            NightrigAmp fresh; for (const char* s : kSwitches) setParam(fresh, s, on);
+            used.prepare(sr, 256, 2); fresh.prepare(sr, 256, 2);
+            auto a = noise(2, 16384, 5), b = a;
+            render(used, a, 256); render(fresh, b, 256);
+            CHECK_MSG(a == b, std::to_string(sr));
+        }
+    }
+}
+
+TEST("pedals: automating Decay after switching off cannot keep the reverb awake") {
+    Reverb r; r.prepare(kFs); r.reset(true, 0);
+    Buffer b(2, std::vector<float>(static_cast<size_t>(kFs * 15.0), 0.0f)); b[0][0] = b[1][0] = 0.5f;
+    int k = 0;
+    blocks(b, 32, [&](float** ch, int nch, int n) { r.process(ch, nch, n, k < 10, 0, k < 6000 && k / 15 % 2 == 0 ? 8.0 : 0.5, 0.5, 1.0); ++k; });
+    CHECK(!r.ringing());
 }
 
 TEST("pedals: extreme settings, all rates and block sizes stay finite") {
