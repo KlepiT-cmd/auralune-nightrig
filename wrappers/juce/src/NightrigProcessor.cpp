@@ -1,6 +1,7 @@
 #include "NightrigProcessor.h"
 #include "AmpEditor.h"
 #include "EqEditor.h"
+#include "KeysEditor.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
@@ -262,6 +263,7 @@ bool NightrigProcessor::loadIrUndoable(const juce::File& file) {
 juce::AudioProcessorEditor* NightrigProcessor::createEditor() {
     if (dynamic_cast<amp::NightrigAmp*>(module_.get()) != nullptr) return new AmpEditor(*this);
     if (dynamic_cast<eq::NightrigEq*>(module_.get()) != nullptr) return new EqEditor(*this);
+    if (dynamic_cast<keysfx::NightrigKeysFx*>(module_.get()) != nullptr) return new KeysEditor(*this);
     return new juce::GenericAudioProcessorEditor(*this);
 }
 

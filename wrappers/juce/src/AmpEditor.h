@@ -1,7 +1,5 @@
 #pragma once
-#include "NightrigProcessor.h"
-#include "../../../ui/juce/GestureSlider.h"
-#include "../../../ui/juce/NightrigLookAndFeel.h"
+#include "EditorParts.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include <array>
 #include <functional>
@@ -18,49 +16,6 @@ public:
 private:
     int head_;
     ui::NightrigLookAndFeel& lnf_;
-};
-
-/** A captioned rotary knob bound to one parameter. */
-class CaptionedKnob : public juce::Component {
-public:
-    CaptionedKnob(NightrigProcessor& p, const std::string& id, const juce::String& caption);
-    void setCaption(const juce::String& text);
-    void setAccessibleName(const juce::String& text) { slider_.setTitle(text); }
-    void resized() override;
-private:
-    juce::Label caption_;
-    ui::GestureSlider slider_;
-    std::unique_ptr<juce::SliderParameterAttachment> attachment_;
-};
-
-/** One pedal on the board: footswitch, optional type selector and its knobs. */
-class PedalPanel : public juce::Component {
-public:
-    struct Knob { const char* id; const char* caption; };
-    PedalPanel(NightrigProcessor& p, ui::NightrigLookAndFeel& lnf, const juce::String& name, const char* onId, const char* typeId,
-               std::initializer_list<Knob> knobs, juce::Colour accent);
-    void paint(juce::Graphics&) override;
-    void resized() override;
-    int numKnobs() const { return static_cast<int>(knobs_.size()); }
-private:
-    ui::NightrigLookAndFeel& lnf_;
-    juce::Colour accent_;
-    juce::ToggleButton on_;
-    juce::ComboBox type_;
-    std::vector<std::unique_ptr<CaptionedKnob>> knobs_;
-    std::unique_ptr<juce::ButtonParameterAttachment> onAtt_;
-    std::unique_ptr<juce::ComboBoxParameterAttachment> typeAtt_;
-};
-
-class LevelMeter : public juce::Component {
-public:
-    explicit LevelMeter(ui::NightrigLookAndFeel& lnf) : lnf_(lnf) {}
-    void push(float peak);
-    void paint(juce::Graphics&) override;
-private:
-    ui::NightrigLookAndFeel& lnf_;
-    float levelDb_ = -90.0f, holdDb_ = -90.0f;
-    int holdTicks_ = 0;
 };
 
 /** Nightrig Amp editor. Laid out once at base size and scaled as a whole. */

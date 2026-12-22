@@ -6,6 +6,7 @@
 #include "NightrigProcessor.h"
 #include "nightrig/amp/HeadNames.h"
 #include "nightrig/eq/NightrigEq.h"
+#include "nightrig/keysfx/NightrigKeysFx.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <functional>
@@ -19,14 +20,17 @@ static void gesture(NightrigProcessor& p, const char* id, float v) { // what a k
     auto* q = p.parameterFor(id);
     q->beginChangeGesture(); q->setValueNotifyingHost(q->convertTo0to1(v)); q->endChangeGesture();
 }
-static void clickHead(juce::Component& root, int head) {
-    const juce::String title = juce::String(amp::kHeadNames[static_cast<size_t>(head)].make) + " " + amp::kHeadNames[static_cast<size_t>(head)].model;
+static void clickTitle(juce::Component& root, const juce::String& title) {
     std::function<bool(juce::Component&)> visit = [&](juce::Component& c) {
         if (auto* b = dynamic_cast<juce::Button*>(&c); b != nullptr && b->getTitle() == title) { b->onClick(); return true; }
         for (auto* child : c.getChildren()) if (visit(*child)) return true;
         return false;
     };
     CHECK(visit(root));
+}
+static void clickHead(juce::Component& root, int head) {
+    const auto& n = amp::kHeadNames[static_cast<size_t>(head)];
+    clickTitle(root, juce::String(n.make) + " " + n.model);
 }
 static juce::File writeIr(const char* name, float decay) {
     const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(name);
@@ -66,6 +70,21 @@ TEST("wrapper: undo and redo cover knobs, head switches and presets without losi
     p.undo(); CHECK_NEAR(value(p, "amp.bass"), 1.0, 1e-3); // the restored project is the new starting point
 }
 
+TEST("wrapper: choosing a keyboard loads its sound as one undo step and remembers edits") {
+    NightrigProcessor p("nightrig.keysfx");
+    std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+    gesture(p, "voice.body", 8.0f);
+    clickTitle(*ed, keysfx::keyboards()[4].name);
+    CHECK(value(p, "keys.type") == 4.0f); CHECK(value(p, "rotary.on") == 1.0f); CHECK_NEAR(value(p, "voice.body"), 5.0, 1e-3);
+    gesture(p, "rotary.speed", 2.0f);
+    clickTitle(*ed, keysfx::keyboards()[0].name);
+    CHECK_NEAR(value(p, "voice.body"), 8.0, 1e-3); CHECK(value(p, "rotary.on") == 0.0f);
+    clickTitle(*ed, keysfx::keyboards()[4].name);
+    CHECK(value(p, "rotary.speed") == 2.0f);
+    p.undo(); CHECK(value(p, "keys.type") == 0.0f); CHECK_NEAR(value(p, "voice.body"), 8.0, 1e-3); CHECK(value(p, "rotary.on") == 0.0f);
+    p.redo(); CHECK(value(p, "keys.type") == 4.0f); CHECK(value(p, "rotary.speed") == 2.0f);
+}
+
 TEST("wrapper: arrow-key edits are undoable") {
     for (const char* id : { "nightrig.amp", "nightrig.eq" }) {
         NightrigProcessor p(id);
@@ -89,7 +108,7 @@ TEST("wrapper: arrow-key edits are undoable") {
 }
 
 TEST("wrapper: host bypass uses the latency-compensated bypass") {
-    for (const char* id : { "nightrig.amp", "nightrig.eq" }) {
+    for (const char* id : { "nightrig.amp", "nightrig.eq", "nightrig.keysfx" }) {
         NightrigProcessor p(id);
         REQUIRE(p.getBypassParameter() != nullptr);
         CHECK(p.getBypassParameter() == p.parameterFor("bypass"));

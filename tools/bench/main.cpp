@@ -1,5 +1,6 @@
 // nightrig-bench: CPU cost per module and quality mode (CLAUDE.md §8).
 // Prints % of one core needed for real-time at 48 kHz stereo, block 256.
+#include "nightrig/keysfx/NightrigKeysFx.h"
 #include "nightrig/modules/Registry.h"
 #include <chrono>
 #include <cstdio>
@@ -37,9 +38,40 @@ static int benchAmp(bool pedals) {
     return 0;
 }
 
+// Keys FX: every keyboard with its own starting sound, then with all effects on.
+static int benchKeys() {
+    const double sr = 48000.0; const int block = 256, seconds = 4, total = static_cast<int>(sr) * seconds;
+    std::printf("module nightrig.keysfx, %d s @ 48 kHz, block %d\n%-24s %-8s %10s %10s\n", seconds, block, "keyboard", "quality", "CPU %", "latency");
+    const char* qn[] = { "Eco", "Normal", "Ultra" };
+    for (int k = 0; k <= keysfx::kNumKeyboards; ++k)
+        for (int q = 0; q < 3; ++q) {
+            keysfx::NightrigKeysFx m;
+            auto& p = m.params();
+            const bool all = k == keysfx::kNumKeyboards;
+            for (const auto& [id, v] : keysfx::NightrigKeysFx::starterSettings(all ? 0 : k)) p.set(p.indexOf(id), v);
+            if (all) for (const char* s : { "comp.on", "wah.on", "drive.on", "mod.on", "rotary.on", "delay.on", "reverb.on" }) p.set(p.indexOf(s), 1);
+            p.set(p.indexOf("quality"), static_cast<float>(q));
+            m.prepare(sr, block, 2);
+            std::vector<float> l(static_cast<size_t>(block)), r(l);
+            float* ch[2] = { l.data(), r.data() };
+            uint32_t seed = 1;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int pos = 0; pos < total; pos += block) {
+                for (auto& v : l) { seed = seed * 1664525u + 1013904223u; v = static_cast<float>(seed >> 9) / 8388608.0f - 0.5f; }
+                r = l;
+                ProcessContext ctx; ctx.channels = ch; ctx.numChannels = 2; ctx.numSamples = block;
+                m.process(ctx);
+            }
+            const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("%-24s %-8s %9.2f%% %6d smp\n", all ? "Grand Piano, all effects" : keysfx::keyboards()[static_cast<size_t>(k)].name, qn[q], 100.0 * el / seconds, m.latencySamples());
+        }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const std::string id = argc > 1 ? argv[1] : "nightrig.eq";
     if (id == "nightrig.amp") return benchAmp(argc > 2 && std::string(argv[2]) == "pedals"); // nightrig-bench nightrig.amp pedals
+    if (id == "nightrig.keysfx") return benchKeys();
     const double sr = 48000.0; const int block = 256, seconds = 10, total = static_cast<int>(sr) * seconds;
     std::printf("module %s, %d s stereo @ 48 kHz, block %d, all bands on\n", id.c_str(), seconds, block);
     std::printf("%-10s %-8s %10s %10s\n", "phase", "quality", "CPU %", "latency");
