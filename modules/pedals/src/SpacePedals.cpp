@@ -153,8 +153,8 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
     tone_.setTarget(static_cast<float>(tone));
     const bool jump = snap_;
     if (snap_) { for (auto* s : { &dry_, &wet_, &feedback_, &cross_, &tone_ }) s->setImmediate(s->target()); snap_ = false; }
-    // Until the repeats have fallen by 80 dB.
-    const double ring = target * (2.0 + 80.0 / std::max(0.45, -20.0 * std::log10(std::clamp(feedback, 1e-4, 0.95))));
+    // Until the repeats have fallen by 80 dB; a shortened time still glides past the old ones.
+    const double ring = std::max(target, time_) * (2.0 + 80.0 / std::max(0.45, -20.0 * std::log10(std::clamp(feedback, 1e-4, 0.95))));
     if (on) {
         if (tail_ <= 0.0) { clear(); time_ = target; } // waking up
         tail_ = ring;
@@ -163,7 +163,7 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
             for (auto& l : lines_) l.clearSome(64 * n);
             return;
         }
-        tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay, Time and Feedback while ringing
+        tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Time and Feedback while ringing
     }
     ring_ = ring;
     const double lpTo = lowpass(900.0 * std::pow(12.0, tone_.skip(n)), sr_);
@@ -255,7 +255,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
     logDecay_.setTarget(static_cast<float>(std::log(decay)));
     tone_.setTarget(static_cast<float>(tone));
     if (snap_) { for (auto* s : { &dry_, &wet_, &logDecay_, &tone_ }) s->setImmediate(s->target()); snap_ = false; }
-    const double ring = 1.4 * decay * sr_;
+    const double ring = (1.4 * std::max(decay, std::exp(static_cast<double>(logDecay_.current()))) + 0.1) * sr_; // Decay itself is ramped
     if (on) {
         if (tail_ <= 0.0 || (type != type_ && active_.current() <= 0.0f)) {
             if (type != type_) { send_.setImmediate(0.0f); send_.setTarget(1.0f); }
@@ -264,7 +264,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
         tail_ = ring;
     } else {
         if (tail_ <= 0.0 && !dry_.isSmoothing()) return;
-        tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay, Time and Feedback while ringing
+        tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay while ringing
     }
     ring_ = ring;
     active_.setTarget(type == type_ ? 1.0f : 0.0f); // a new type fades the old tail out first

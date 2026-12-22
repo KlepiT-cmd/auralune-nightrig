@@ -254,6 +254,35 @@ TEST("pedals: automating Decay after switching off cannot keep the reverb awake"
     CHECK(!r.ringing());
 }
 
+TEST("pedals: shortening Time or Decay while switching off does not cut an audible tail") {
+    // The unit falls idle at exact zero; the last sound before that must already be faint.
+    auto lastLevel = [](const Buffer& b) {
+        size_t end = b[0].size();
+        while (end > 0 && std::fabs(b[0][end - 1]) < 1e-12f) --end;
+        float peak = 0.0f;
+        for (size_t i = end > 480 ? end - 480 : 0; i < end; ++i) peak = std::max(peak, std::fabs(b[0][i]));
+        return db(static_cast<double>(peak));
+    };
+    for (double feedback : { 0.0, 0.33, 0.9 }) for (int lead : { 0, 1 }) for (double from : { 1.5, 0.38 }) {
+        Delay d; d.prepare(kFs); d.reset(true, from);
+        Buffer b = sine(2, 48000 * 12, 220, kFs, 0.3f);
+        for (auto& c : b) std::fill(c.begin() + 96000, c.end(), 0.0f);
+        int k = 0;
+        blocks(b, 32, [&](float** ch, int nch, int n) { d.process(ch, nch, n, k < 3000, k < 3000 - lead ? from : 0.02, feedback, 0.5, 1.0, false); ++k; });
+        CHECK(!d.ringing());
+        CHECK_MSG(lastLevel(b) < -70.0, "delay from " + std::to_string(from) + " feedback " + std::to_string(feedback) + " lead " + std::to_string(lead) + ": " + std::to_string(lastLevel(b)));
+    }
+    for (int type = 0; type < static_cast<int>(ReverbType::kCount); ++type) {
+        Reverb r; r.prepare(kFs); r.reset(true, type);
+        Buffer b = sine(2, 48000 * 6, 220, kFs, 0.3f);
+        for (auto& c : b) std::fill(c.begin() + 96000, c.end(), 0.0f);
+        int k = 0;
+        blocks(b, 32, [&](float** ch, int nch, int n) { r.process(ch, nch, n, k < 3000, type, k < 3000 ? 8.0 : 0.2, 0.5, 1.0); ++k; });
+        CHECK(!r.ringing());
+        CHECK_MSG(lastLevel(b) < -70.0, "reverb " + std::to_string(type) + ": " + std::to_string(lastLevel(b)));
+    }
+}
+
 TEST("pedals: extreme settings, all rates and block sizes stay finite") {
     for (double sr : { 44100.0, 96000.0, 192000.0 }) for (int block : { 16, 777, 8192 }) for (int variant = 0; variant < 8; ++variant) {
         NightrigAmp m;
