@@ -37,7 +37,7 @@ public:
     void resized() override;
     bool keyPressed(const juce::KeyPress&) override;
 
-    static constexpr int kWidth = 1040, kHeight = 764;
+    static constexpr int kWidth = 1040, kHeight = 860;
 
 private:
     struct Content : juce::Component {
@@ -51,6 +51,8 @@ private:
     void timerCallback() override;
     void selectKeyboard(int keyboard);
     void showKeyboard(int keyboard);     // refresh labels and visible knobs
+    void fillSounds();
+    void loadSound(int index);
     float valueOf(const std::string& id) const;
     int currentKeyboard() const;
 
@@ -65,6 +67,9 @@ private:
     std::vector<std::unique_ptr<PedalPanel>> effects_; // in signal order
     RotorView rotor_{ lnf_ };
     LevelMeter inMeter_{ lnf_ }, outMeter_{ lnf_ };
+    juce::ComboBox sounds_;              // built-in presets, grouped by keyboard
+    struct Sound { std::string name, text; int keyboard; };
+    std::vector<Sound> soundList_;
     juce::ToggleButton contrast_;
     juce::Label latency_;
 

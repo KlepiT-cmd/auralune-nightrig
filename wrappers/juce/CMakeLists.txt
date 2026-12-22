@@ -35,6 +35,9 @@ juce_add_binary_data(nightrig_assets SOURCES
     ${PROJECT_SOURCE_DIR}/ui/assets/icons/auralune-nightrig-icon-128.png
     ${PROJECT_SOURCE_DIR}/ui/assets/icons/auralune-nightrig-icon-512.png)
 
+file(GLOB NIGHTRIG_KEYS_PRESETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/presets/keysfx/*.nrpreset)
+juce_add_binary_data(nightrig_keys_presets HEADER_NAME KeysPresetData.h NAMESPACE KeysPresetData SOURCES ${NIGHTRIG_KEYS_PRESETS})
+
 add_library(nightrig_ui STATIC ${PROJECT_SOURCE_DIR}/ui/juce/NightrigLookAndFeel.cpp)
 target_include_directories(nightrig_ui PUBLIC ${PROJECT_SOURCE_DIR}/ui/include ${PROJECT_SOURCE_DIR}/ui/juce)
 target_link_libraries(nightrig_ui PUBLIC juce::juce_gui_basics)
@@ -68,7 +71,7 @@ function(nightrig_add_plugin target)
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/EqEditor.cpp)
     target_compile_definitions(${target} PUBLIC
         JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
-    target_link_libraries(${target} PRIVATE nightrig_modules nightrig_ui nightrig_assets
+    target_link_libraries(${target} PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_keys_presets
         juce::juce_audio_utils juce::juce_audio_processors
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
     if(NIGHTRIG_BUILD_CLAP)
@@ -94,7 +97,7 @@ if(NIGHTRIG_BUILD_WRAPPER_TESTS)
         src/NightrigProcessor.cpp src/AmpEditor.cpp src/EditorParts.cpp src/EqEditor.cpp src/KeysEditor.cpp)
     target_include_directories(nightrig_wrapper_tests PRIVATE src ${PROJECT_SOURCE_DIR}/tests)
     target_compile_definitions(nightrig_wrapper_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
-    target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets
+    target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_keys_presets
         juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
     add_test(NAME wrapper COMMAND nightrig_wrapper_tests)
 endif()

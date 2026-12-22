@@ -38,6 +38,10 @@ const std::array<KeyboardModel, kNumKeyboards>& keyboards() noexcept {
           { "Body", "Attack", "Air", nullptr, "Width" }, 200, 8, 1500, 12, 4000, 9, 130.813, 1.0, 4000, 0.0,
           { { "voice.tone", 5.5f }, { "voice.width", 6.5f }, { "mod.on", 1.0f }, { "mod.type", 0.0f }, { "mod.rate", 0.5f }, { "mod.depth", 6.0f }, { "mod.mix", 6.0f },
             { "delay.on", 1.0f }, { "delay.mode", 1.0f }, { "delay.time", 420.0f }, { "delay.mix", 1.6f }, { "reverb.on", 1.0f }, { "reverb.type", 3.0f }, { "reverb.decay", 4.5f }, { "reverb.mix", 2.8f } } },
+        { "Hybrid Rock Piano", "Hard piano doubled by a string section",
+          { "Body", "Hammer", "Edge", "Strings", "Width" }, 190, 7, 1700, 12, 2600, 9, 65.406, 2.4, 3200, 0.8,
+          { { "voice.body", 4.0f }, { "voice.attack", 6.5f }, { "voice.tone", 6.5f }, { "comp.on", 1.0f }, { "comp.sustain", 2.5f }, { "layer.on", 1.0f }, { "layer.type", 0.0f },
+            { "reverb.on", 1.0f }, { "reverb.type", 2.0f }, { "reverb.decay", 2.0f }, { "reverb.mix", 1.5f } } },
     } };
     return models;
 }

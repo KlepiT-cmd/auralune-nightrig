@@ -15,7 +15,7 @@ using namespace nightrig::keysfx;
 using namespace nightrig::pedals;
 
 static constexpr double kFs = 48000.0;
-static const char* const kSwitches[] = { "comp.on", "wah.on", "drive.on", "mod.on", "rotary.on", "delay.on", "reverb.on" };
+static const char* const kSwitches[] = { "comp.on", "wah.on", "drive.on", "mod.on", "rotary.on", "delay.on", "reverb.on", "layer.on", "lofi.on", "chop.on" };
 
 static void neutral(NightrigKeysFx& m) {
     for (const char* s : kSwitches) setParam(m, s, 0);
@@ -241,6 +241,125 @@ TEST("keysfx: stereo tremolo swings between the sides, scanner moves the pitch")
     CHECK_NEAR(db(rms(vib[0], 24000) / 0.2121), 0.0, 0.3);  // pitch only, no level change
 }
 
+/** Runs one effect in blocks of 32. */
+template <typename F> static void inChunks(Buffer& b, F&& f) {
+    for (size_t p = 0; p < b[0].size(); p += 32) {
+        float* ch[2] = { b[0].data() + p, b.size() > 1 ? b[1].data() + p : nullptr };
+        f(ch, static_cast<int>(b.size()), static_cast<int>(std::min<size_t>(32, b[0].size() - p)), p);
+    }
+}
+/** Notes with six overtones and a short attack, as a piano or synth would send them. */
+static std::vector<float> notes(const std::vector<int>& midi, double seconds, double length, double level = 0.1) {
+    std::vector<float> x(static_cast<size_t>(kFs * seconds));
+    for (size_t i = 0; i < x.size(); ++i) {
+        const double t = static_cast<double>(i) / kFs, env = level * std::min(1.0, 300.0 * t) * std::clamp((length - t) * 50.0, 0.0, 1.0);
+        double y = 0.0;
+        for (int m : midi) for (int h = 1; h <= 6; ++h) y += std::exp(-0.4 * h * t) / (h * h) * std::sin(kTwoPi * 440.0 * std::pow(2.0, (m - 69) / 12.0) * h * t + h);
+        x[i] = static_cast<float>(env * y);
+    }
+    return x;
+}
+static Buffer runLayer(NoteLayer& l, const std::vector<float>& x, LayerType type, double swell, double release, int nch = 2) {
+    Buffer out(static_cast<size_t>(nch), std::vector<float>(x.size(), 0.0f));
+    inChunks(out, [&](float* const* ch, int c, int n, size_t p) {
+        double key[32]; for (int i = 0; i < n; ++i) key[i] = x[p + static_cast<size_t>(i)];
+        l.process(key, ch, c, n, true, static_cast<int>(type), swell, release, 0.5, 0.5);
+    });
+    return out;
+}
+
+TEST("keysfx: the layer plays the notes of a chord and nothing foreign to it") {
+    const std::vector<std::vector<int>> chordsPlayed = { { 57 }, { 45, 57, 60, 64 }, { 41, 53, 57, 60, 65 }, { 36, 48, 55 }, { 60, 62, 64, 67 }, { 72, 76, 79, 84 }, { 50, 57, 62, 65, 69 } };
+    for (double sr : { 48000.0, 96000.0 }) for (const auto& chord : chordsPlayed) for (double level : { 0.02, 0.15 }) {
+        NoteLayer l; l.prepare(sr); l.reset(true, 0);
+        auto x = notes(chord, 0.5, 9.0, level);
+        if (sr > kFs) { std::vector<float> twice; for (size_t i = 0; i < x.size(); ++i) { twice.push_back(x[i]); twice.push_back(i + 1 < x.size() ? 0.5f * (x[i] + x[i + 1]) : x[i]); } x = twice; }
+        runLayer(l, x, LayerType::Strings, 0.0, 0.2);
+        double loudest = 0.0; for (int m = 36; m <= 96; ++m) loudest = std::max(loudest, l.noteLevel(m));
+        std::string text = std::to_string(chord[0]) + " (" + std::to_string(chord.size()) + " notes) at " + std::to_string(level) + ":";
+        bool all = true, clean = true;
+        for (int m = 36; m <= 96; ++m) {
+            const bool played = std::find(chord.begin(), chord.end(), m) != chord.end();
+            bool overtone = false; for (int c : chord) for (int up : { 12, 19, 24, 31 }) overtone |= m == c + up; // octaves and fifths may shine through
+            if (played) all &= l.noteLevel(m) > 0.2 * loudest;
+            else if (!overtone) clean &= l.noteLevel(m) < 0.1 * loudest;
+            if (l.noteLevel(m) > 0.02 * loudest) text += " " + std::to_string(m);
+        }
+        CHECK_MSG(all && clean, text);
+    }
+}
+
+TEST("keysfx: the layer is in tune, swells, lets go and stays silent without playing") {
+    for (int t = 0; t < static_cast<int>(LayerType::kCount); ++t) {
+        const auto type = static_cast<LayerType>(t);
+        const double f = 220.0 * (type == LayerType::HighStrings || type == LayerType::Chip ? 2.0 : 1.0);
+        NoteLayer l; l.prepare(kFs); l.reset(true, t);
+        const auto y = runLayer(l, notes({ 57 }, 4.0, 2.0), type, 0.0, 0.0, 1);
+        CHECK_MSG(amplitude(y[0], f, 24000, 24000) > 8.0 * amplitude(y[0], f * 1.03, 24000, 24000), std::to_string(t));
+        CHECK_MSG(rms(y[0], 24000, 48000) > 0.005, std::to_string(t));
+        CHECK_MSG(rms(y[0], 144000) < 1e-5 && !l.ringing(), std::to_string(t) + " " + std::to_string(rms(y[0], 144000)));
+        NoteLayer slow; slow.prepare(kFs); slow.reset(true, t);
+        const auto s = runLayer(slow, notes({ 57 }, 4.0, 2.0), type, 0.8, 1.0, 1);
+        CHECK(rms(s[0], 4800, 9600) < 0.4 * rms(y[0], 4800, 9600));  // comes up slowly
+        CHECK(rms(s[0], 110000, 120000) > 0.1 * rms(s[0], 80000, 90000)); // and rings on
+        NoteLayer quiet; quiet.prepare(kFs); quiet.reset(true, t);
+        const auto z = runLayer(quiet, std::vector<float>(48000, 0.0f), type, 0.0, 0.5);
+        CHECK(rms(z[0]) == 0.0);
+    }
+}
+
+TEST("keysfx: lo-fi holds samples and rounds to the chosen number of levels") {
+    LoFi l; l.prepare(kFs); l.reset(true);
+    Buffer b(1, std::vector<float>(4800)); for (size_t i = 0; i < 4800; ++i) b[0][i] = static_cast<float>(0.9 * std::sin(kTwoPi * 50.0 * static_cast<double>(i) / kFs));
+    inChunks(b, [&](float* const* ch, int c, int n, size_t) { l.process(ch, c, n, true, 4.0, 12000.0, 1.0); });
+    bool grid = true; int changes = 0;
+    for (size_t i = 0; i < 4800; ++i) { const double v = 8.0 * b[0][i]; grid &= std::fabs(v - std::round(v)) < 1e-5; if (i > 0 && b[0][i] > b[0][i - 1] + 1e-6f) { ++changes; grid &= i % 4 == 3; } }
+    CHECK(grid); CHECK(changes > 30);
+}
+
+static Buffer chop(Chopper& c, Buffer b, ChopType type, double beats, double shape, double bpm, double start, bool playing) {
+    inChunks(b, [&](float* const* ch, int nch, int n, size_t p) {
+        c.process(ch, nch, n, true, static_cast<int>(type), beats, shape, 1.0, { bpm, start + static_cast<double>(p) * bpm / (60.0 * kFs), playing });
+    });
+    return b;
+}
+
+TEST("keysfx: chop cuts, reverses, repeats and scratches on the beat of the host") {
+    const auto fresh = [](ChopType t) { Chopper c; c.prepare(kFs); c.reset(true, static_cast<int>(t)); return c; };
+    Buffer flat(2, std::vector<float>(96000, 0.5f)), ramp(1, std::vector<float>(96000));
+    for (size_t i = 0; i < 96000; ++i) ramp[0][i] = static_cast<float>(i) * 1e-5f;
+    // 100 bpm: a quarter is 28800 samples. The song starts in the middle of a beat.
+    auto c = fresh(ChopType::Pulse); auto y = chop(c, flat, ChopType::Pulse, 1.0, 1.0, 100.0, 0.5, true);
+    CHECK(y[0] == y[1]);
+    CHECK_NEAR(y[0][14400 + 4000], 0.5, 1e-6); CHECK_NEAR(y[0][14400 + 25000], 0.0, 1e-6); CHECK_NEAR(y[0][14400 + 28800 + 4000], 0.5, 1e-6); CHECK_NEAR(y[0][13000], 0.0, 1e-6);
+    c = fresh(ChopType::Reverse); y = chop(c, ramp, ChopType::Reverse, 1.0, 0.0, 100.0, 0.0, true);
+    for (int k : { 1000, 14000, 27000 }) CHECK_MSG(std::abs(y[0][static_cast<size_t>(28800 + k)] - 1e-5f * static_cast<float>(28799 - k)) < 2.5e-5f, std::to_string(k)); // the first beat, backwards
+    c = fresh(ChopType::Stutter); y = chop(c, ramp, ChopType::Stutter, 1.0, 1.0 / 3.0, 100.0, 0.0, true); // four times
+    for (int r = 0; r < 4; ++r) CHECK_NEAR(y[0][static_cast<size_t>(28800 + r * 7200 + 3000)], 0.318, 1e-4);
+    c = fresh(ChopType::Scratch); y = chop(c, ramp, ChopType::Scratch, 1.0, 1.0, 100.0, 0.0, true);
+    int back = 0; for (size_t i = 28801; i < 57600; ++i) back += y[0][i] < y[0][i - 1] ? 1 : 0;
+    CHECK_MSG(back > 4000 && back < 14400, std::to_string(back)); // the record runs backwards for part of the beat
+    CHECK_NEAR(y[0][57600], 0.576, 2e-4);                        // and has caught up at the end of it
+    // No host tempo: 120 bpm from the first sample.
+    c = fresh(ChopType::Pulse); y = chop(c, flat, ChopType::Pulse, 1.0, 1.0, 0.0, 0.0, false);
+    CHECK_NEAR(y[0][24000 + 3000], 0.5, 1e-6); CHECK_NEAR(y[0][24000 + 21000], 0.0, 1e-6);
+}
+
+TEST("keysfx: chop follows the song position at any host block size") {
+    auto run = [](int block) {
+        NightrigKeysFx m; starter(m, 7); setParam(m, "chop.on", 1); setParam(m, "chop.type", 1); setParam(m, "chop.rate", 2); m.prepare(kFs, block, 2);
+        auto b = chords(2.0);
+        for (int pos = 0; pos < 96000; pos += block) {
+            float* p[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = std::min(block, 96000 - pos);
+            ctx.bpm = 110.0; ctx.beat = 16.0 + pos * 110.0 / (60.0 * kFs); ctx.playing = true; m.process(ctx);
+        }
+        return b;
+    };
+    const auto reference = run(32);
+    for (int block : { 64, 512, 4096 }) { const auto d = minus(run(block), reference); CHECK_MSG(rms(d[0]) < 1e-6 && rms(d[1]) < 1e-6, std::to_string(block) + " " + std::to_string(rms(d[0]))); }
+}
+
 TEST("keysfx: compressor and touch wah keep the stereo picture") {
     for (const char* id : { "comp.on", "wah.on" }) {
         NightrigKeysFx m; neutral(m); setParam(m, id, 1); m.prepare(kFs, 256, 2);
@@ -258,11 +377,17 @@ TEST("keysfx: every switch, type and knob change is click-free") {
     for (int k = 1; k < kNumKeyboards; ++k) hard.push_back({ "keys.type", static_cast<float>(k - 1), static_cast<float>(k), nullptr });
     for (int t = 1; t < 6; ++t) hard.push_back({ "mod.type", static_cast<float>(t - 1), static_cast<float>(t), "mod.on" });
     for (int t = 1; t < kNumKeyDrives; ++t) hard.push_back({ "drive.type", static_cast<float>(t - 1), static_cast<float>(t), "drive.on" });
+    for (int t = 1; t < 4; ++t) hard.push_back({ "layer.type", static_cast<float>(t - 1), static_cast<float>(t), "layer.on" });
+    for (int t = 1; t < 4; ++t) hard.push_back({ "chop.type", static_cast<float>(t - 1), static_cast<float>(t), "chop.on" });
+    hard.push_back({ "chop.rate", 1, 4, "chop.on" }); hard.push_back({ "chop.rate", 4, 0, "chop.on" });
     hard.push_back({ "quality", 0, 2, "drive.on" }); hard.push_back({ "quality", 2, 1, "drive.on" });
     hard.push_back({ "rotary.speed", 1, 2, "rotary.on" }); hard.push_back({ "rotary.speed", 2, 0, "rotary.on" });
     for (const char* id : { "voice.body", "voice.attack", "voice.tone", "voice.strings", "voice.width" }) { soft.push_back({ id, 0, 10, nullptr }); soft.push_back({ id, 10, 0, nullptr }); }
     for (const char* id : { "rotary.balance", "rotary.distance", "rotary.spread", "rotary.accel" }) soft.push_back({ id, 2, 8, "rotary.on" });
     soft.push_back({ "drive.gain", 1, 8, "drive.on" }); soft.push_back({ "drive.level", 3, 7, "drive.on" });
+    for (const char* id : { "layer.swell", "layer.release", "layer.tone", "layer.level" }) soft.push_back({ id, 2, 8, "layer.on" });
+    for (const char* id : { "chop.shape", "chop.mix" }) { soft.push_back({ id, 2, 8, "chop.on" }); soft.push_back({ id, 8, 2, "chop.on" }); }
+    soft.push_back({ "lofi.mix", 0, 10, "lofi.on" }); soft.push_back({ "lofi.bits", 9, 14, "lofi.on" });
     const size_t firstSoft = hard.size();
     hard.insert(hard.end(), soft.begin(), soft.end());
     for (int block : { 64, 2048 }) for (size_t k = 0; k < hard.size(); ++k) {
@@ -301,7 +426,7 @@ TEST("keysfx: extreme settings, all rates and block sizes stay finite") {
             else if (s.kind == ParamKind::Float) m.params().set(i, v % 4 == 3 && s.id != "comp.level" && s.id != "drive.level" ? s.min : s.max);
         }
         for (const char* s : kSwitches) setParam(m, s, 1);
-        setParam(m, "in.gain", 24); setParam(m, "out.gain", 0); setParam(m, "delay.mix", 5);
+        setParam(m, "in.gain", 24); setParam(m, "out.gain", 0); setParam(m, "delay.mix", 5); setParam(m, "chop.mix", 5); // fully reversed, the first slice is silent
         const int nch = 1 + v % 2;
         m.prepare(sr, block, nch);
         auto b = noise(nch, 16384, 7, 1.0f);
@@ -328,6 +453,9 @@ TEST("keysfx: the reported tail covers strings, repeats and reverb") {
     setParam(m, "keys.type", 4); CHECK_NEAR(m.tailSeconds(), idle, 0.01); // the organ has no strings
     setParam(m, "reverb.on", 1); setParam(m, "reverb.decay", 4); CHECK_NEAR(m.tailSeconds(), idle + 4.0, 0.01);
     setParam(m, "delay.on", 1); CHECK(m.tailSeconds() > idle + 6.0);
+    setParam(m, "delay.on", 0); setParam(m, "reverb.on", 0);
+    setParam(m, "layer.on", 1); setParam(m, "layer.release", 10); CHECK_NEAR(m.tailSeconds(), idle + 7.84, 0.01);
+    setParam(m, "layer.on", 0); setParam(m, "chop.on", 1); setParam(m, "chop.rate", 0); CHECK_NEAR(m.tailSeconds(), idle + 6.0, 0.01);
 }
 
 TEST("params: keys fx ids match the golden list") {
@@ -375,6 +503,11 @@ TEST("golden: keys fx reference renders match stored fingerprints") {
     };
     for (int k = 0; k < kNumKeyboards; ++k) add("keyboard" + std::to_string(k), k, {});
     for (int t = 0; t < kNumKeyDrives; ++t) add("drive" + std::to_string(t), 2, { { "drive.type", static_cast<float>(t) }, { "drive.gain", 6 } });
+    for (int t = 0; t < 4; ++t) {
+        add("layer" + std::to_string(t), 7, { { "layer.type", static_cast<float>(t) } });
+        add("chop" + std::to_string(t), 7, { { "chop.on", 1 }, { "chop.type", static_cast<float>(t) } });
+    }
+    add("lofi", 7, { { "lofi.on", 1 }, { "lofi.bits", 6 } });
     add("rotary_fast", 4, { { "rotary.speed", 2 } }); add("scanner", 4, { { "mod.on", 1 }, { "rotary.on", 0 } });
     checkFingerprints(std::string(NIGHTRIG_GOLDEN_DIR) + "/keysfx_render_fingerprints.txt", "Nightrig Keys FX", now);
 }

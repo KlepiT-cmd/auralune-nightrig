@@ -12,7 +12,7 @@
 
 namespace nightrig::keysfx {
 
-constexpr int kNumKeyboards = 7, kNumVoiceKnobs = 5;
+constexpr int kNumKeyboards = 8, kNumVoiceKnobs = 5;
 constexpr int kNumKeyDrives = 4;
 
 /** One kind of keyboard as data. Knobs at 5 (resonance at 0) leave the sound untouched. */

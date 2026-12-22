@@ -5,7 +5,7 @@ target_include_directories(nightrig_eq PUBLIC eq/include)
 target_link_libraries(nightrig_eq PUBLIC nightrig_core)
 nightrig_set_warnings(nightrig_eq)
 
-add_library(nightrig_pedals STATIC pedals/src/FrontPedals.cpp pedals/src/RotarySpeaker.cpp pedals/src/SpacePedals.cpp)
+add_library(nightrig_pedals STATIC pedals/src/FrontPedals.cpp pedals/src/HybridFx.cpp pedals/src/RotarySpeaker.cpp pedals/src/SpacePedals.cpp)
 target_include_directories(nightrig_pedals PUBLIC pedals/include)
 target_link_libraries(nightrig_pedals PUBLIC nightrig_core)
 nightrig_set_warnings(nightrig_pedals)

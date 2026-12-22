@@ -127,6 +127,11 @@ void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     ctx.numChannels = main.getNumChannels();
     ctx.numSamples = buffer.getNumSamples();
     ctx.offline = isNonRealtime();
+    if (auto* playHead = getPlayHead()) if (const auto now = playHead->getPosition()) {
+        ctx.bpm = now->getBpm().orFallback(0.0);
+        ctx.beat = now->getPpqPosition().orFallback(0.0);
+        ctx.playing = now->getIsPlaying() && now->getPpqPosition().hasValue();
+    }
     if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled()) {
         auto sc = getBusBuffer(buffer, true, 1);
         ctx.sidechain = sc.getArrayOfReadPointers();

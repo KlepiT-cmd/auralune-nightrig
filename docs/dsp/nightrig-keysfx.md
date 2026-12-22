@@ -1,10 +1,10 @@
 # Nightrig Keys FX — signal path, sources and measurements
 
-Effects for a keyboard track: piano, electric piano, organ, clav, synth. It processes audio and plays no notes itself;
-the playable instrument is the separate "Nightrig Keys" of the catalogue (§4.7). Module id `nightrig.keysfx`, code in
+Effects for a keyboard track: piano, electric piano, organ, clav, synth. It processes audio; its layer can follow the notes
+it hears, but it takes no MIDI. The playable instrument is the separate "Nightrig Keys" of the catalogue (§4.7). Module id `nightrig.keysfx`, code in
 `modules/keysfx`, effects shared with the amplifier in `modules/pedals`.
 
-trim → **voice** (body, attack, tone, strings, width) → **compressor → wah → drive → modulation → rotary speaker → delay → reverb** → level
+trim → **voice** (body, attack, tone, strings, width) → **compressor → wah → drive → (+ layer) → lo-fi → chop → modulation → rotary speaker → delay → reverb** → level
 
 With everything off and the voice knobs in their neutral place, the output is the input, bit for bit, delayed by the reported
 latency (tested for every keyboard and quality). A fresh plugin opens with the Grand Piano sound, which is not neutral.
@@ -33,7 +33,23 @@ instrument; none was measured on a real one, and they have only been run on synt
   opposite directions. Pitch shift, level and tone come from the distance and angle between each rotor and two microphones.
   Changing speed takes time like a motor (Motor knob); Brake lets the rotors run out. Cabinet reflections are not modelled.
 
-No tempo sync yet, and the rotary speed is a parameter to automate or map in the host, not a MIDI input.
+- **Layer:** a string section or synth that plays along with the notes it hears. 61 semitone resonators (C2–C7) listen to the
+  instrument before the compressor; a note counts when it stands out from its neighbours and is louder than the overtones of lower
+  notes would explain. Up to 12 notes sound at once, each from two detuned band-limited oscillators. Sounds: Strings, High
+  Strings (an octave up), Saw Synth, Chip (narrow pulse, an octave up). Swell 4 ms–1 s, Release 0.28–7.8 s to −60 dB.
+  Level 5 sits about 5 dB below the instrument.
+- **Lo-Fi:** 2–16 bits and 1–48 kHz sample rate without filtering; the folded tones are the effect.
+- **Chop:** cuts the sound into slices of 1/2 to 1/32 note. Pulse opens on the beat and closes halfway; Reverse plays the slice
+  before backwards; Stutter repeats the start of the slice; Scratch pulls the sound back and lets it catch up. It follows the
+  song position of the host. Without a tempo (standalone, native module) it runs at 120 bpm from the first sample; below 40 bpm it
+  runs at 40.
+
+The rotary speed is a parameter to automate or map in the host, not a MIDI input. The delay time is not synced to the tempo yet.
+
+### Limits of the layer
+It recognises notes from sound, so it is not perfect. On the synthesised test chords every played note was found on piano, tine
+piano and pad; octaves and fifths above often join in quietly. An organ's drawbars are notes of their own to it, so it plays those
+too. Notes below C2 are ignored, very fast runs blur, and it has not been tried on recorded instruments.
 
 ## Gain staging
 Starter sounds are within ±3 dB of the input, factory presets within ±4 dB, for chords peaking about −10 dBFS (tested).
@@ -53,6 +69,10 @@ Strongest non-harmonic component below 20 kHz, relative to the strongest harmoni
 | Organ Overdrive | −127 | −152 | −152 |
 | Grit | −81 | −115 | −149 |
 
+Layer oscillators run at the host rate with rounded corners. Strongest component more than 3 % away from any harmonic, below
+20 kHz, Tone 5, 48 kHz, following a sine at C4 / C5 / C6 / C7: Strings −56 / −99 / −89 / −79 dB, High Strings −67 / −86 / −74 / −53,
+Saw Synth −73 / −95 / −82 / −74, Chip −84 / −81 / −69 / −46.
+
 Higher tones, higher Drive settings and other sample rates have not been recorded.
 
 ## CPU
@@ -60,11 +80,12 @@ Higher tones, higher Drive settings and other sample rates have not been recorde
 
 | Sound | Eco | Normal | Ultra |
 |---|---|---|---|
-| Grand Piano | 1.9 | 2.1 | 2.1 |
-| Upright Piano | 2.3 | 2.5 | 2.0 |
-| Tine Electric Piano | 2.4 | 3.5 | 5.8 |
-| Reed Electric Piano | 3.9 | 4.8 | 5.5 |
-| Tonewheel Organ | 2.8 | 3.9 | 5.6 |
-| Funk Clav | 1.7 | 2.4 | 3.8 |
+| Grand Piano | 2.1 | 1.5 | 1.5 |
+| Upright Piano | 1.7 | 1.7 | 1.7 |
+| Tine Electric Piano | 2.1 | 3.0 | 4.5 |
+| Reed Electric Piano | 2.8 | 3.6 | 5.9 |
+| Tonewheel Organ | 4.1 | 5.8 | 8.2 |
+| Funk Clav | 2.1 | 3.7 | 4.2 |
 | Synth & Pads | 1.5 | 1.5 | 1.5 |
-| Grand Piano, all effects | 3.7 | 4.4 | 8.3 |
+| Hybrid Rock Piano | 3.1 | 3.1 | 3.1 |
+| Grand Piano, all effects | 6.6 | 7.7 | 10.1 |

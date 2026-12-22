@@ -8,6 +8,8 @@ static constexpr const char* kVoiceIds[kNumVoiceKnobs] = { "voice.body", "voice.
 static constexpr const char* kVoiceNames[kNumVoiceKnobs] = { "Body", "Attack", "Tone", "Strings", "Width" };
 const char* NightrigKeysFx::voiceKnobId(int knob) noexcept { return kVoiceIds[knob]; }
 
+static constexpr double kSliceBeats[] = { 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 0.125 };
+
 // IDs and numeric IDs are STABLE FOREVER (CLAUDE.md §6). New keyboards and types are appended.
 // "def" is the neutral value; makeSpecs() then applies the first keyboard's starter settings.
 static std::vector<ParamSpec> neutralSpecs() {
@@ -47,6 +49,17 @@ static std::vector<ParamSpec> neutralSpecs() {
     s.push_back(ParamSpec::choice("rotary.speed", 161, "Rotary Speed", { "Brake", "Slow", "Fast" }, 1));
     knob("rotary.balance", 162, "Rotary Drum/Horn", 5.0f); knob("rotary.accel", 163, "Rotary Acceleration", 5.0f);
     knob("rotary.distance", 164, "Rotary Mic Distance", 4.0f); knob("rotary.spread", 165, "Rotary Mic Spread", 7.0f);
+    on("layer.on", 170, "Layer On");
+    s.push_back(ParamSpec::choice("layer.type", 171, "Layer Sound", { "Strings", "High Strings", "Saw Synth", "Chip" }, 0)); // order of pedals::LayerType
+    knob("layer.swell", 172, "Layer Swell", 5.0f); knob("layer.release", 173, "Layer Release", 5.0f); knob("layer.tone", 174, "Layer Tone", 5.0f); knob("layer.level", 175, "Layer Level", 5.0f);
+    on("lofi.on", 180, "Lo-Fi On");
+    s.push_back(ParamSpec::floating("lofi.bits", 181, "Lo-Fi Bits", 2.0f, 16.0f, 8.0f, "bit"));
+    s.push_back(ParamSpec::floating("lofi.rate", 182, "Lo-Fi Rate", 1000.0f, 48000.0f, 11025.0f, "Hz", true));
+    knob("lofi.mix", 183, "Lo-Fi Mix", 10.0f);
+    on("chop.on", 190, "Chop On");
+    s.push_back(ParamSpec::choice("chop.type", 191, "Chop Type", { "Pulse", "Reverse", "Stutter", "Scratch" }, 0)); // order of pedals::ChopType
+    s.push_back(ParamSpec::choice("chop.rate", 192, "Chop Slice", { "1/2", "1/4", "1/8", "1/8T", "1/16", "1/32" }, 2)); // kSliceBeats
+    knob("chop.shape", 193, "Chop Shape", 7.0f); knob("chop.mix", 194, "Chop Mix", 10.0f);
     return s;
 }
 
@@ -84,12 +97,19 @@ NightrigKeysFx::NightrigKeysFx() : params_(makeSpecs()),
     idx_.delayOn = at("delay.on"); idx_.delayTime = at("delay.time"); idx_.delayFeedback = at("delay.feedback"); idx_.delayTone = at("delay.tone");
     idx_.delayMix = at("delay.mix"); idx_.delayMode = at("delay.mode");
     idx_.reverbOn = at("reverb.on"); idx_.reverbType = at("reverb.type"); idx_.reverbDecay = at("reverb.decay"); idx_.reverbTone = at("reverb.tone"); idx_.reverbMix = at("reverb.mix");
+    idx_.layerOn = at("layer.on"); idx_.layerType = at("layer.type"); idx_.layerSwell = at("layer.swell"); idx_.layerRelease = at("layer.release");
+    idx_.layerTone = at("layer.tone"); idx_.layerLevel = at("layer.level");
+    idx_.lofiOn = at("lofi.on"); idx_.lofiBits = at("lofi.bits"); idx_.lofiRate = at("lofi.rate"); idx_.lofiMix = at("lofi.mix");
+    idx_.chopOn = at("chop.on"); idx_.chopType = at("chop.type"); idx_.chopRate = at("chop.rate"); idx_.chopShape = at("chop.shape"); idx_.chopMix = at("chop.mix");
 }
 
 double NightrigKeysFx::tailSeconds() const noexcept {
     double tail = 0.05;
     const auto& k = keyboards()[static_cast<size_t>(params_.getInt(idx_.keyboard))];
     if (k.stringGain > 0.0 && params_.get(idx_.voice[3]) > 0.0f) tail += k.stringSeconds;
+    if (params_.getBool(idx_.layerOn)) tail += pedals::NoteLayer::releaseSeconds(params_.get(idx_.layerRelease) * 0.1);
+    if (params_.getBool(idx_.chopOn)) // the slice before, at the slowest tempo
+        tail += 2.0 * kSliceBeats[params_.getInt(idx_.chopRate)] * 60.0 / pedals::Chopper::kMinBpm;
     if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
         const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
         tail += params_.get(idx_.delayTime) * 0.001 * (1.0 + 60.0 / loss);
@@ -112,6 +132,7 @@ void NightrigKeysFx::prepare(double sampleRate, int maxBlockSize, int numChannel
     for (auto& w : wah_) w.prepare(sr_);
     for (auto& o : over_) o.prepare(kChunk);
     for (auto* set : { &direct_, &align_ }) for (auto& l : *set) l.prepare(latency_ + 4);
+    layer_.prepare(sr_); lofi_.prepare(sr_); chop_.prepare(sr_);
     mod_.prepare(sr_); rotary_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
     output_.prepare(sr_, maxBlock_, channels_, latency_);
     reset();
@@ -137,6 +158,9 @@ void NightrigKeysFx::reset() noexcept {
     driveRunning_ = params_.getBool(idx_.driveOn);
     driveWarmUp_ = 0;
     driveMix_.setImmediate(driveRunning_ ? 1.0f : 0.0f);
+    layer_.reset(params_.getBool(idx_.layerOn), params_.getInt(idx_.layerType));
+    lofi_.reset(params_.getBool(idx_.lofiOn));
+    chop_.reset(params_.getBool(idx_.chopOn), params_.getInt(idx_.chopType));
     mod_.reset(params_.getBool(idx_.modOn), params_.getInt(idx_.modType));
     rotary_.reset(params_.getBool(idx_.rotaryOn), static_cast<pedals::RotarySpeed>(params_.getInt(idx_.rotarySpeed)));
     delay_.reset(params_.getBool(idx_.delayOn), params_.get(idx_.delayTime) * 0.001);
@@ -194,6 +218,8 @@ void NightrigKeysFx::process(ProcessContext& ctx) noexcept {
         output_.captureDry(ch, nch, n);
         for (int start = 0; start < n; start += kChunk) {
             float* part[2] = { ch[0] + start, nch > 1 ? ch[1] + start : nullptr };
+            // The host hears this chunk latency_ samples earlier than it is made.
+            beat_ = { ctx.bpm, ctx.beat + (done + start - latency_) * ctx.bpm / (60.0 * sr_), ctx.playing && ctx.bpm > 0.0 };
             processChunk(part, nch, std::min(kChunk, n - start));
         }
         output_.finish(ch, nch, n, params_.getBool(idx_.bypass), params_.getBool(idx_.delta), params_.getBool(idx_.match));
@@ -217,6 +243,9 @@ void NightrigKeysFx::processChunk(float* const* ch, int nch, int n) noexcept {
     }
     voice_.process(x, nch, n, params_.getInt(idx_.keyboard), { p(idx_.voice[0]), p(idx_.voice[1]), p(idx_.voice[2]), p(idx_.voice[3]), p(idx_.voice[4]) });
 
+    std::array<double, kChunk> notes; // the layer hears the instrument itself, not the effects
+    for (int i = 0; i < n; ++i) notes[static_cast<size_t>(i)] = nch > 1 ? 0.5 * (x[0][i] + x[1][i]) : x[0][i];
+
     // Both sides follow the louder one, so the stereo picture stays put.
     const auto listen = [&] { for (int i = 0; i < n; ++i) key[static_cast<size_t>(i)] = nch > 1 ? std::max(std::fabs(x[0][i]), std::fabs(x[1][i])) : x[0][i]; };
     listen();
@@ -226,6 +255,10 @@ void NightrigKeysFx::processChunk(float* const* ch, int nch, int n) noexcept {
     processDrive(x, nch, n);
     for (int c = 0; c < nch; ++c) for (int i = 0; i < n; ++i) ch[c][i] = sanitize(static_cast<float>(x[c][i]));
 
+    layer_.process(notes.data(), ch, nch, n, on(idx_.layerOn), params_.getInt(idx_.layerType), p(idx_.layerSwell) * 0.1, p(idx_.layerRelease) * 0.1,
+                   p(idx_.layerTone) * 0.1, p(idx_.layerLevel) * 0.1);
+    lofi_.process(ch, nch, n, on(idx_.lofiOn), p(idx_.lofiBits), p(idx_.lofiRate), p(idx_.lofiMix) * 0.1);
+    chop_.process(ch, nch, n, on(idx_.chopOn), params_.getInt(idx_.chopType), kSliceBeats[params_.getInt(idx_.chopRate)], p(idx_.chopShape) * 0.1, p(idx_.chopMix) * 0.1, beat_);
     mod_.process(ch, nch, n, on(idx_.modOn), params_.getInt(idx_.modType), p(idx_.modRate), p(idx_.modDepth) * 0.1, p(idx_.modMix) * 0.1);
     rotary_.process(ch, nch, n, on(idx_.rotaryOn), { static_cast<pedals::RotarySpeed>(params_.getInt(idx_.rotarySpeed)), p(idx_.rotaryBalance) * 0.1,
                                                      p(idx_.rotaryAccel) * 0.1, p(idx_.rotaryDistance) * 0.1, p(idx_.rotarySpread) * 0.1 });

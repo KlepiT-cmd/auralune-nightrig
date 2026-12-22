@@ -6,6 +6,7 @@
 #include "nightrig/core/OutputStage.h"
 #include "nightrig/core/Oversampler.h"
 #include "nightrig/core/Platform.h"
+#include "nightrig/pedals/HybridFx.h"
 #include "nightrig/pedals/RotarySpeaker.h"
 #include <array>
 #include <atomic>
@@ -51,7 +52,8 @@ private:
         int keyboard, inGain, outGain, quality, bypass, delta, match, compOn, compSustain, compLevel, wahOn, wahMode, wahPosition, wahSense,
             driveOn, driveType, driveGain, driveTone, driveLevel, modOn, modType, modRate, modDepth, modMix,
             rotaryOn, rotarySpeed, rotaryBalance, rotaryAccel, rotaryDistance, rotarySpread,
-            delayOn, delayTime, delayFeedback, delayTone, delayMix, delayMode, reverbOn, reverbType, reverbDecay, reverbTone, reverbMix;
+            delayOn, delayTime, delayFeedback, delayTone, delayMix, delayMode, reverbOn, reverbType, reverbDecay, reverbTone, reverbMix,
+            layerOn, layerType, layerSwell, layerRelease, layerTone, layerLevel, lofiOn, lofiBits, lofiRate, lofiMix, chopOn, chopType, chopRate, chopShape, chopMix;
         std::array<int, kNumVoiceKnobs> voice;
     };
     void processChunk(float* const* ch, int nch, int n) noexcept;
@@ -76,6 +78,10 @@ private:
     int factor_ = 0, driveWarmUp_ = 0;
     bool driveRunning_ = false;
 
+    pedals::NoteLayer layer_;
+    pedals::LoFi lofi_;
+    pedals::Chopper chop_;
+    pedals::Beat beat_;                      // at the start of the current chunk
     pedals::Modulation mod_;
     pedals::RotarySpeaker rotary_;
     pedals::Delay delay_;

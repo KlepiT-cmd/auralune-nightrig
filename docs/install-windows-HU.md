@@ -41,6 +41,7 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 - Ez effekt, nem hangszer: a zongora-, orgona- vagy szintisávra tedd, a hangszerplugin **után**.
 - Felül válaszd ki, milyen hangszer szól a sávon. A kártya beállítja a hozzá illő hangzást; utána bármit átállíthatsz.
 - Az orgona forgóhangszórójának sebessége a *Rotary Speaker* részen vált (Brake / Slow / Fast), és a DAW-ban automatizálható.
+- A *Factory sounds* listában kész hangzások vannak. A vonós vagy szinti réteg (*Layer*) a játékodat követi, a szaggatás (*Chop*) a DAW tempóját.
 
 **Windows SmartScreen** figyelmeztethet, mert a fájl nincs aláírva: *További információ → Futtatás mindenképp*.
 

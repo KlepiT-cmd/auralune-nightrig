@@ -1,13 +1,18 @@
 #include "KeysEditor.h"
+#include "KeysPresetData.h"
+#include "nightrig/core/State.h"
+#include <algorithm>
+#include <tuple>
 
 namespace nightrig::juce_wrapper {
 
 using juce::Colour;
 static Colour col(uint32_t c) { return Colour(c); }
-static const std::array<uint32_t, keysfx::kNumKeyboards> kTints = { 0xFFD9DBE8u, 0xFFD8A657u, 0xFF5FC9A8u, 0xFFE08A5Bu, 0xFFD96C75u, 0xFFE0C068u, 0xFFB08BE8u };
+static const std::array<uint32_t, keysfx::kNumKeyboards> kTints = { 0xFFD9DBE8u, 0xFFD8A657u, 0xFF5FC9A8u, 0xFFE08A5Bu, 0xFFD96C75u, 0xFFE0C068u, 0xFFB08BE8u, 0xFFFF6B4Au };
 static Colour tint(int keyboard) { return col(kTints[static_cast<size_t>(keyboard)]); }
 static const keysfx::KeyboardModel& modelOf(int keyboard) { return keysfx::keyboards()[static_cast<size_t>(keyboard)]; }
-static const juce::Rectangle<int> kStage(12, 156, 1016, 232);
+static const juce::Rectangle<int> kStage(12, 156, 1016, 200);
+static constexpr int kRows[] = { 380, 530, 680 }, kRowHeight = 142;
 
 /** White and black keys; octave pattern starts at C. */
 static void drawKeys(juce::Graphics& g, juce::Rectangle<float> r, int whites, Colour white, Colour black, float gap) {
@@ -105,11 +110,15 @@ KeysEditor::KeysEditor(NightrigProcessor& p)
     effect("Compressor", "comp.on", nullptr, { { "comp.sustain", "Sustain" }, { "comp.level", "Level" } }, 0xFF8FB8DEu);
     effect("Wah", "wah.on", "wah.mode", { { "wah.position", "Position" }, { "wah.sense", "Sense" } }, 0xFFE0C068u);
     effect("Drive", "drive.on", "drive.type", { { "drive.gain", "Drive" }, { "drive.tone", "Tone" }, { "drive.level", "Level" } }, 0xFFE08A5Bu);
+    effect("Layer", "layer.on", "layer.type", { { "layer.swell", "Swell" }, { "layer.release", "Release" }, { "layer.tone", "Tone" }, { "layer.level", "Level" } }, 0xFFFF6B4Au);
+    effect("Lo-Fi", "lofi.on", nullptr, { { "lofi.bits", "Bits" }, { "lofi.rate", "Sample Rate" }, { "lofi.mix", "Mix" } }, 0xFFA7C957u);
+    effect("Chop", "chop.on", "chop.type", { { "chop.rate", "Slice" }, { "chop.shape", "Shape" }, { "chop.mix", "Mix" } }, 0xFFE573B5u);
     effect("Modulation", "mod.on", "mod.type", { { "mod.rate", "Rate" }, { "mod.depth", "Depth" }, { "mod.mix", "Mix" } }, 0xFFB08BE8u);
     effect("Rotary Speaker", "rotary.on", "rotary.speed", { { "rotary.balance", "Drum / Horn" }, { "rotary.accel", "Motor" }, { "rotary.distance", "Distance" }, { "rotary.spread", "Spread" } }, 0xFFFFA43Au);
     effect("Delay", "delay.on", "delay.mode", { { "delay.time", "Time" }, { "delay.feedback", "Repeats" }, { "delay.tone", "Tone" }, { "delay.mix", "Mix" } }, 0xFF5FC9A8u);
     effect("Reverb", "reverb.on", "reverb.type", { { "reverb.decay", "Decay" }, { "reverb.tone", "Tone" }, { "reverb.mix", "Mix" } }, 0xFF6FA8FFu);
 
+    fillSounds();
     contrast_.setButtonText("High contrast");
     contrast_.onClick = [this] { lnf_.setHighContrast(contrast_.getToggleState()); sendLookAndFeelChange(); repaint(); };
     latency_.setFont(juce::FontOptions(11.0f)); latency_.setJustificationType(juce::Justification::centredRight);
@@ -149,11 +158,41 @@ void KeysEditor::selectKeyboard(int keyboard) {
     showKeyboard(keyboard);
 }
 
+void KeysEditor::fillSounds() {
+    for (int i = 0; i < KeysPresetData::namedResourceListSize; ++i) {
+        int size = 0;
+        const char* data = KeysPresetData::getNamedResource(KeysPresetData::namedResourceList[i], size);
+        keysfx::NightrigKeysFx probe;
+        const std::string text(data, static_cast<size_t>(size));
+        const auto r = probe.loadState(text);
+        jassert(r.ok);
+        if (const auto name = r.meta.find("name"); r.ok && name != r.meta.end())
+            soundList_.push_back({ name->second, text, probe.params().getInt(probe.params().indexOf("keys.type")) });
+    }
+    std::sort(soundList_.begin(), soundList_.end(), [](const Sound& a, const Sound& b) { return std::tie(a.keyboard, a.name) < std::tie(b.keyboard, b.name); });
+    int section = -1;
+    for (size_t i = 0; i < soundList_.size(); ++i) {
+        if (soundList_[i].keyboard != section) { section = soundList_[i].keyboard; sounds_.addSectionHeading(modelOf(section).name); }
+        sounds_.addItem(soundList_[i].name, static_cast<int>(i) + 1);
+    }
+    sounds_.setTextWhenNothingSelected("Factory sounds");
+    sounds_.setTitle("Factory sounds");
+    sounds_.onChange = [this] { loadSound(sounds_.getSelectedId() - 1); };
+    content_.addAndMakeVisible(sounds_);
+}
+
+void KeysEditor::loadSound(int index) {
+    if (index < 0 || index >= static_cast<int>(soundList_.size())) return;
+    const auto& s = soundList_[static_cast<size_t>(index)];
+    if (proc_.loadStateUndoable(s.text)) showKeyboard(s.keyboard);
+}
+
 void KeysEditor::showKeyboard(int keyboard) {
     shown_ = keyboard;
+    if (const int i = sounds_.getSelectedId() - 1; i >= 0 && soundList_[static_cast<size_t>(i)].keyboard != keyboard) sounds_.setSelectedId(0, juce::dontSendNotification);
     for (int i = 0; i < keysfx::kNumKeyboards; ++i) cards_[static_cast<size_t>(i)]->setToggleState(i == keyboard, juce::dontSendNotification);
     const auto& labels = modelOf(keyboard).labels;
-    auto row = juce::Rectangle<int>(kStage.getX() + 330, kStage.getY() + 22, 520, 112);
+    auto row = juce::Rectangle<int>(kStage.getX() + 330, kStage.getY() + 12, 520, 112);
     int count = 0; for (auto* l : labels) count += l != nullptr ? 1 : 0;
     row = row.withSizeKeepingCentre(104 * count, row.getHeight());
     for (size_t k = 0; k < voice_.size(); ++k) {
@@ -172,7 +211,7 @@ void KeysEditor::timerCallback() {
     outMeter_.push(keys_.outputPeak());
     const float target = juce::jlimit(0.0f, 1.0f, (juce::Decibels::gainToDecibels(in, -60.0f) + 50.0f) / 45.0f), previous = glow_;
     glow_ += (target > glow_ ? 0.5f : 0.08f) * (target - glow_);
-    if (std::fabs(glow_ - previous) > 0.004f) content_.repaint(kStage.withTop(kStage.getBottom() - 92));
+    if (std::fabs(glow_ - previous) > 0.004f) content_.repaint(kStage.withTop(kStage.getBottom() - 84));
     rotor_.show(keys_.hornAngle(), keys_.drumAngle(), valueOf("rotary.on") > 0.5f);
     const int lat = keys_.latencySamples();
     latency_.setText("Latency " + juce::String(lat) + " smp (" + juce::String(1000.0 * lat / juce::jmax(1.0, keys_.sampleRate()), 1) + " ms)", juce::dontSendNotification);
@@ -182,7 +221,7 @@ bool KeysEditor::keyPressed(const juce::KeyPress& k) {
     if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0)) { proc_.undo(); return true; }
     if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { proc_.redo(); return true; }
     if (k == juce::KeyPress('b', juce::ModifierKeys::noModifiers, 0)) { header_.toggleBypass(); return true; }
-    const int number = k.getTextCharacter() - '1'; // keys 1..7 pick a keyboard
+    const int number = k.getTextCharacter() - '1'; // keys 1..8 pick a keyboard
     if (k.getModifiers() == juce::ModifierKeys() && number >= 0 && number < keysfx::kNumKeyboards) { selectKeyboard(number); return true; }
     return false;
 }
@@ -207,15 +246,16 @@ void KeysEditor::layoutContent() {
         const int space = right - left - 8 * (static_cast<int>(count) - 1);
         for (size_t i = first; i < first + count; ++i) {
             const int w = space * effects_[i]->numKnobs() / knobs;
-            effects_[i]->setBounds(left, y, w, 150);
+            effects_[i]->setBounds(left, y, w, kRowHeight);
             left += w + 8;
         }
     };
-    const int top = 412, bottom = 570;
-    row(0, 4, top, 120, 1028);
-    row(4, 3, bottom, 12, 920);
-    inGain_->setBounds(18, top + 26, 68, 116); inMeter_.setBounds(90, top + 24, 12, 114);
-    outGain_->setBounds(934, bottom + 26, 68, 116); outMeter_.setBounds(1006, bottom + 24, 12, 114);
+    row(0, 4, kRows[0], 120, 1028);
+    row(4, 3, kRows[1], 12, 1028);
+    row(7, 3, kRows[2], 12, 920);
+    inGain_->setBounds(18, kRows[0] + 24, 68, 110); inMeter_.setBounds(90, kRows[0] + 24, 12, 106);
+    outGain_->setBounds(934, kRows[2] + 24, 68, 110); outMeter_.setBounds(1006, kRows[2] + 24, 12, 106);
+    sounds_.setBounds(kStage.getX() + 22, kStage.getY() + 98, 250, 26);
     contrast_.setBounds(12, kHeight - 32, 122, 24);
     latency_.setBounds(kWidth - 232, kHeight - 32, 220, 22);
 }
@@ -227,14 +267,14 @@ void KeysEditor::paintStage(juce::Graphics& g, juce::Rectangle<float> r) {
     g.setGradientFill(juce::ColourGradient(col(p.surfaceRaised).brighter(0.08f), 0, r.getY(), col(p.surface).darker(0.3f), 0, r.getBottom(), false));
     g.fillRoundedRectangle(r, 12.0f);
     g.setColour(accent.withAlpha(0.65f)); g.drawRoundedRectangle(r.reduced(1.0f), 12.0f, 1.6f);
-    auto text = r.reduced(24.0f, 26.0f).withWidth(300.0f).toNearestInt();
+    auto text = r.reduced(24.0f, 16.0f).withWidth(300.0f).toNearestInt();
     g.setColour(accent); g.setFont(juce::FontOptions(27.0f, juce::Font::bold));
     g.drawFittedText(modelOf(k).name, text.removeFromTop(34), juce::Justification::centredLeft, 1, 0.8f);
     text.removeFromTop(4);
     g.setColour(col(p.textDim)); g.setFont(juce::FontOptions(14.0f));
     g.drawFittedText(modelOf(k).blurb, text.removeFromTop(40), juce::Justification::topLeft, 2, 1.0f);
     // Keyboard along the lower edge; light from behind follows the playing level.
-    auto keys = r.reduced(16.0f, 12.0f); keys = keys.removeFromBottom(72.0f);
+    auto keys = r.reduced(16.0f, 12.0f); keys = keys.removeFromBottom(54.0f);
     g.setGradientFill(juce::ColourGradient(col(p.amber).withAlpha(0.10f + 0.75f * glow_), 0, keys.getY() - 1.0f, col(p.amber).withAlpha(0.0f), 0, keys.getY() - 14.0f, false));
     g.fillRect(keys.withTop(keys.getY() - 14.0f).withHeight(14.0f));
     drawKeys(g, keys, 52, col(p.silver).interpolatedWith(accent, 0.25f).withAlpha(0.9f), col(p.background).darker(0.4f), 1.4f);
@@ -247,14 +287,14 @@ void KeysEditor::paintContent(juce::Graphics& g) {
     g.setGradientFill(juce::ColourGradient(col(p.background), 0, 0, col(p.background).darker(0.4f), 0, static_cast<float>(kHeight), false));
     g.fillAll();
     paintStage(g, kStage.toFloat());
-    for (const auto& [r, title] : { std::pair<juce::Rectangle<int>, const char*>{ { 12, 412, 100, 150 }, "INPUT" }, { { 928, 570, 100, 150 }, "OUTPUT" } }) {
+    for (const auto& [r, title] : { std::pair<juce::Rectangle<int>, const char*>{ { 12, kRows[0], 100, kRowHeight }, "INPUT" }, { { 928, kRows[2], 100, kRowHeight }, "OUTPUT" } }) {
         g.setColour(col(p.surface)); g.fillRoundedRectangle(r.toFloat(), ui::kCornerRadius);
         g.setColour(col(p.outline)); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), ui::kCornerRadius, 1.0f);
         g.setColour(col(p.textDim)); g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         g.drawText(title, r.reduced(10, 6).removeFromTop(14), juce::Justification::centredLeft);
     }
     g.setColour(col(p.textDim)); g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
-    g.drawText("EFFECTS IN SIGNAL ORDER", 14, 392, 300, 16, juce::Justification::centredLeft);
+    g.drawText("EFFECTS IN SIGNAL ORDER", 14, 361, 300, 16, juce::Justification::centredLeft);
 }
 
 } // namespace nightrig::juce_wrapper
