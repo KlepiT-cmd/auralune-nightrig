@@ -291,7 +291,7 @@ void EqEditor::savePreset() {
     chooser_ = std::make_unique<juce::FileChooser>("Save Nightrig preset", juce::File(), "*.nrpreset");
     chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
         const auto f = fc.getResult();
-        if (f != juce::File()) f.withFileExtension("nrpreset").replaceWithText(eq_.saveState({ { "name", f.getFileNameWithoutExtension().toStdString() } }));
+        if (f != juce::File()) f.withFileExtension("nrpreset").replaceWithText(proc_.saveStateText({ { "name", f.getFileNameWithoutExtension().toStdString() } }));
     });
 }
 

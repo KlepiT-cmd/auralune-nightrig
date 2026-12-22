@@ -60,6 +60,11 @@ jobs:
         run: cmake --preset plugins
       - name: Build
         run: cmake --build --preset plugins --parallel
+      - name: Wrapper tests (sidechain, latency thread, state without audio)
+        shell: bash
+        run: |
+          t=$(find build-plugins -type f \( -name nightrig_wrapper_tests -o -name nightrig_wrapper_tests.exe \) -path '*artefacts*' | head -1)
+          test -n "$t" && "$t"
       - name: Fetch pluginval
         shell: bash
         run: |

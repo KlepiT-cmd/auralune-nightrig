@@ -3,6 +3,8 @@
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
 
+#include <array>
+
 namespace nightrig::juce_wrapper {
 
 /** Background thread for non-real-time module work (kernel design, IR/sample loading). */
@@ -62,9 +64,23 @@ NightrigProcessor::NightrigProcessor(std::unique_ptr<Module> m)
         params_.push_back(p);
     }
     worker_ = std::make_unique<Worker>(*module_);
+    startTimerHz(30); // latency reporting on the message thread (NR-03)
 }
 
-NightrigProcessor::~NightrigProcessor() { worker_.reset(); }
+NightrigProcessor::~NightrigProcessor() { stopTimer(); worker_.reset(); }
+
+void NightrigProcessor::pushHostParamsToModule() const noexcept {
+    for (size_t i = 0; i < params_.size(); ++i)
+        module_->params().set(static_cast<int>(i), params_[i]->convertFrom0to1(params_[i]->getValue()));
+}
+
+void NightrigProcessor::timerCallback() {
+    // The module publishes its latency through an atomic the moment the new
+    // latency takes effect; setLatencySamples() notifies listeners under a
+    // lock, so it must never run on the audio thread (CLAUDE.md §6).
+    const int lat = module_->latencySamples();
+    if (lat != getLatencySamples()) setLatencySamples(lat);
+}
 
 juce::RangedAudioParameter* NightrigProcessor::parameterFor(const std::string& id) const {
     const int i = module_->params().indexOf(id);
@@ -85,8 +101,7 @@ bool NightrigProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 void NightrigProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     // prepare() reallocates module memory: stop the worker first, restart after.
     worker_->stopThread(2000);
-    for (size_t i = 0; i < params_.size(); ++i)
-        module_->params().set(static_cast<int>(i), params_[i]->convertFrom0to1(params_[i]->getValue()));
+    pushHostParamsToModule();
     module_->prepare(sampleRate, juce::jmax(16, samplesPerBlock), juce::jmax(1, getMainBusNumOutputChannels()));
     setLatencySamples(module_->latencySamples());
     worker_->startThread(juce::Thread::Priority::low);
@@ -94,8 +109,7 @@ void NightrigProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 
 void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
     // Host parameters -> lock-free module store (no allocation).
-    for (size_t i = 0; i < params_.size(); ++i)
-        module_->params().set(static_cast<int>(i), params_[i]->convertFrom0to1(params_[i]->getValue()));
+    pushHostParamsToModule();
 
     auto main = getBusBuffer(buffer, true, 0);
     const int nIn = getMainBusNumInputChannels(), nOut = getMainBusNumOutputChannels();
@@ -106,19 +120,24 @@ void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     ctx.numChannels = main.getNumChannels();
     ctx.numSamples = buffer.getNumSamples();
     ctx.offline = isNonRealtime();
+    // NR-02: the bus view owns the channel-pointer array, so it must outlive process().
+    // Copy the pointers into a fixed array that lives for the whole call.
+    std::array<const float*, 2> scPtrs{};
     if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled()) {
-        auto sc = getBusBuffer(buffer, true, 1);
-        ctx.sidechain = sc.getArrayOfReadPointers();
-        ctx.numSidechainChannels = sc.getNumChannels();
+        const auto sc = getBusBuffer(buffer, true, 1);
+        const int nsc = juce::jmin(sc.getNumChannels(), static_cast<int>(scPtrs.size()));
+        for (int c = 0; c < nsc; ++c) scPtrs[static_cast<size_t>(c)] = sc.getReadPointer(c);
+        if (nsc > 0) {
+            ctx.sidechain = scPtrs.data();
+            ctx.numSidechainChannels = nsc;
+        }
     }
     module_->process(ctx);
-
-    const int lat = module_->latencySamples();
-    if (lat != getLatencySamples()) setLatencySamples(lat); // honest per-mode latency (§6)
+    // Latency changes are reported by timerCallback() on the message thread (NR-03).
 }
 
 void NightrigProcessor::getStateInformation(juce::MemoryBlock& dest) {
-    const auto text = module_->saveState();
+    const auto text = saveStateText(); // host params snapshot, even with audio stopped (NR-04)
     dest.replaceAll(text.data(), text.size());
 }
 
@@ -131,6 +150,7 @@ bool NightrigProcessor::loadStateText(const std::string& text) {
     if (!scratch->loadState(text).ok) return false;
     for (size_t i = 0; i < params_.size(); ++i)
         params_[i]->setValueNotifyingHost(params_[i]->convertTo0to1(scratch->params().get(static_cast<int>(i))));
+    pushHostParamsToModule(); // module store matches at once, not only after the next block (NR-04)
     return true;
 }
 

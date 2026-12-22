@@ -75,3 +75,17 @@ endfunction()
 
 nightrig_add_plugin(NightrigEQ MODULE nightrig.eq NAME "Nightrig EQ" CODE NrEq
                     ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Eq.cpp)
+
+# Wrapper tests (NR-02 sidechain pointers, NR-03 latency thread, NR-04 state
+# without audio). Console app, no DAW; run in CI after the plugin build.
+juce_add_console_app(nightrig_wrapper_tests PRODUCT_NAME "nightrig_wrapper_tests")
+target_sources(nightrig_wrapper_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/WrapperTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/NightrigProcessor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/EqEditor.cpp)
+target_include_directories(nightrig_wrapper_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(nightrig_wrapper_tests PRIVATE
+    JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
+target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets
+    juce::juce_audio_utils juce::juce_audio_processors
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

@@ -4,12 +4,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "nightrig/core/Module.h"
 #include <atomic>
+#include <map>
+#include <string>
 #include <memory>
 #include <vector>
 
 namespace nightrig::juce_wrapper {
 
-class NightrigProcessor : public juce::AudioProcessor {
+class NightrigProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     explicit NightrigProcessor(const std::string& moduleId);
     ~NightrigProcessor() override;
@@ -42,7 +44,11 @@ public:
 
     /** Load a NIGHTRIG-STATE text (preset) and push it to host parameters. */
     bool loadStateText(const std::string& text);
-    std::string saveStateText() const { return module_->saveState(); }
+    /** Snapshot of the current host parameters (also valid while audio is stopped, NR-04). */
+    std::string saveStateText(const StateMap& meta = {}) const {
+        pushHostParamsToModule();
+        return module_->saveState(meta);
+    }
 
     // In-plugin undo history (CLAUDE.md §5).
     juce::UndoManager& undoManager() noexcept { return undo_; }
@@ -51,6 +57,10 @@ private:
     explicit NightrigProcessor(std::unique_ptr<Module> m);
     class Worker;
     static juce::AudioProcessor::BusesProperties makeBuses(const Module& m);
+    /** Copy host parameter values into the module's lock-free store (RT-safe, any thread). */
+    void pushHostParamsToModule() const noexcept;
+    /** Message thread: report the module's latency to the host (NR-03, never from processBlock). */
+    void timerCallback() override;
 
     std::unique_ptr<Module> module_;
     std::vector<juce::RangedAudioParameter*> params_;   // index-aligned with module params
