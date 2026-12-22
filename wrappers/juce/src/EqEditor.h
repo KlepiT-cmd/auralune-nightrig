@@ -1,5 +1,6 @@
 #pragma once
 #include "NightrigProcessor.h"
+#include "../../../ui/juce/GestureSlider.h"
 #include "../../../ui/juce/NightrigLookAndFeel.h"
 #include "nightrig/eq/NightrigEq.h"
 #include <array>
@@ -43,7 +44,7 @@ private:
     int band_;
     juce::ToggleButton on_, dyn_;
     juce::ComboBox type_, place_;
-    juce::Slider freq_, gain_, q_, thr_, range_;
+    ui::GestureSlider freq_, gain_, q_, thr_, range_;
     juce::Label caption_;
     std::vector<std::unique_ptr<juce::SliderParameterAttachment>> sliders_;
     std::unique_ptr<juce::ButtonParameterAttachment> onAtt_, dynAtt_;
@@ -70,7 +71,7 @@ private:
     ResponseView response_;
     std::array<std::unique_ptr<BandStrip>, eq::kNumBands> strips_;
     juce::ComboBox phase_, quality_, scale_;
-    juce::Slider outGain_;
+    ui::GestureSlider outGain_;
     juce::ToggleButton bypass_, delta_, match_, contrast_;
     juce::TextButton ab_{ "A" }, undo_{ "Undo" }, redo_{ "Redo" }, save_{ "Save" }, load_{ "Load" };
     juce::Label latency_, matchInfo_;

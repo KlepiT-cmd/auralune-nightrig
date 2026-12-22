@@ -15,6 +15,13 @@ static void setupKnob(juce::Slider& s, const juce::String& title) {
     s.setDoubleClickReturnValue(true, 0.0);
 }
 
+/** One complete gesture: the host sees a touch and the undo history records it. */
+static void setAsGesture(juce::RangedAudioParameter& p, float normalised) {
+    p.beginChangeGesture();
+    p.setValueNotifyingHost(normalised);
+    p.endChangeGesture();
+}
+
 // ---------------------------------------------------------------------------
 ResponseView::ResponseView(NightrigProcessor& p, eq::NightrigEq& eq, ui::NightrigLookAndFeel& lnf)
     : proc_(p), eq_(eq), lnf_(lnf) {
@@ -137,7 +144,7 @@ void ResponseView::mouseDrag(const juce::MouseEvent& e) {
     f->setValueNotifyingHost(f->convertTo0to1(static_cast<float>(freqForX(e.position.x))));
     gp->setValueNotifyingHost(gp->convertTo0to1(static_cast<float>(dbForY(e.position.y))));
     auto* on = proc_.parameterFor(eq_.bandIndex(dragging_).on);
-    if (on->getValue() < 0.5f) on->setValueNotifyingHost(1.0f);
+    if (on->getValue() < 0.5f) setAsGesture(*on, 1.0f); // same undo step as the drag
 }
 
 void ResponseView::mouseUp(const juce::MouseEvent&) {
@@ -152,14 +159,16 @@ void ResponseView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWh
     const int b = hitBand(e.position);
     if (b < 0) return;
     auto* q = proc_.parameterFor(eq_.bandIndex(b).q);
-    q->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, q->getValue() + w.deltaY * 0.1f));
+    proc_.undoManager().beginNewTransaction();
+    setAsGesture(*q, juce::jlimit(0.0f, 1.0f, q->getValue() + w.deltaY * 0.1f));
 }
 
 void ResponseView::mouseDoubleClick(const juce::MouseEvent& e) {
     const int b = hitBand(e.position);
     if (b < 0) return;
     auto* on = proc_.parameterFor(eq_.bandIndex(b).on);
-    on->setValueNotifyingHost(on->getValue() < 0.5f ? 1.0f : 0.0f);
+    proc_.undoManager().beginNewTransaction();
+    setAsGesture(*on, on->getValue() < 0.5f ? 1.0f : 0.0f);
 }
 
 // ---------------------------------------------------------------------------

@@ -246,7 +246,7 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
         const double trim = dbToGain(mode.trimDb);
         for (int i = 0; i < len; ++i) {
             const float l = ch[0][start + i], r = nch > 1 ? ch[1][start + i] : l;
-            const float x = (source_ == 0 ? l : source_ == 1 ? r : l + r) * inGain_.next();
+            const float x = (source_ == 0 ? l : source_ == 1 ? r : 0.5f * (l + r)) * inGain_.next();
             inPeak = std::max(inPeak, std::fabs(x));
             in_[static_cast<size_t>(i)] = x * gateGain(x);
         }

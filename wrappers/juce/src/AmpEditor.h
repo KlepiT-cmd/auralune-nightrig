@@ -1,5 +1,6 @@
 #pragma once
 #include "NightrigProcessor.h"
+#include "../../../ui/juce/GestureSlider.h"
 #include "../../../ui/juce/NightrigLookAndFeel.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include <array>
@@ -27,7 +28,7 @@ public:
     void resized() override;
 private:
     juce::Label caption_;
-    juce::Slider slider_;
+    ui::GestureSlider slider_;
     std::unique_ptr<juce::SliderParameterAttachment> attachment_;
 };
 

@@ -66,6 +66,28 @@ TEST("wrapper: undo and redo cover knobs, head switches and presets without losi
     p.undo(); CHECK_NEAR(value(p, "amp.bass"), 1.0, 1e-3); // the restored project is the new starting point
 }
 
+TEST("wrapper: arrow-key edits are undoable") {
+    for (const char* id : { "nightrig.amp", "nightrig.eq" }) {
+        NightrigProcessor p(id);
+        std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+        std::function<juce::Slider*(juce::Component&)> find = [&](juce::Component& c) -> juce::Slider* {
+            if (auto* s = dynamic_cast<juce::Slider*>(&c); s != nullptr && s->isVisible() && s->getTitle().containsIgnoreCase("gain")) return s;
+            for (auto* child : c.getChildren()) if (auto* s = find(*child)) return s;
+            return nullptr;
+        };
+        auto* slider = find(*ed);
+        if (slider == nullptr) { clickHead(*ed, 5); slider = find(*ed); }
+        REQUIRE(slider != nullptr);
+        const double before = slider->getValue();
+        p.undoManager().beginNewTransaction();
+        slider->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+        CHECK(slider->getValue() > before);
+        const double after = slider->getValue();
+        p.undo(); CHECK_NEAR(slider->getValue(), before, 1e-3);
+        p.redo(); CHECK_NEAR(slider->getValue(), after, 1e-3);
+    }
+}
+
 TEST("wrapper: host bypass uses the latency-compensated bypass") {
     for (const char* id : { "nightrig.amp", "nightrig.eq" }) {
         NightrigProcessor p(id);

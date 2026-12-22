@@ -43,7 +43,6 @@ jobs:
 
   plugins:
     name: Plugins + pluginval (${{ matrix.os }})
-    needs: core
     strategy:
       fail-fast: false
       matrix:

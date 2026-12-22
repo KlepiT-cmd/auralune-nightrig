@@ -280,7 +280,7 @@ TEST("amp: switching heads while playing fades instead of clicking") {
 TEST("amp: Bright, channel, quality and input switches do not click") {
     struct Switch { const char* id; float from, to; int head; };
     for (const auto& sw : { Switch{ "amp.bright", 0, 1, 1 }, Switch{ "amp.bright", 1, 0, 1 }, Switch{ "amp.bright", 0, 1, 7 },
-                            Switch{ "quality", 1, 0, 1 }, Switch{ "quality", 0, 2, 7 }, Switch{ "in.source", 0, 2, 1 } }) {
+                            Switch{ "amp.mode", 1, 0, 6 }, Switch{ "quality", 1, 0, 1 }, Switch{ "quality", 0, 2, 7 }, Switch{ "in.source", 0, 2, 1 } }) {
         NightrigAmp m; setHead(m, sw.head, 0); setParam(m, "cab.on", 0); setParam(m, sw.id, sw.from);
         m.prepare(kRate, 64, 2);
         auto b = sine(2, 48000, 110, kRate, 0.1f);
@@ -321,6 +321,11 @@ TEST("amp: input source picks the right channel") {
     CHECK(level(0, true) > 0.01); CHECK(level(0, false) < 1e-6);
     CHECK(level(1, false) > 0.01); CHECK(level(1, true) < 1e-6);
     CHECK(level(2, true) > 0.01); CHECK(level(2, false) > 0.01);
+    auto mono = [&](int source) { // a mono track plays the same whatever the switch says
+        NightrigAmp m; setParam(m, "in.source", static_cast<float>(source)); m.prepare(kRate, 256, 1);
+        Buffer b{ di }; render(m, b, 256); return b[0];
+    };
+    CHECK(mono(0) == mono(2)); CHECK(mono(0) == mono(1));
 }
 
 TEST("amp: cabinets differ and roll off like speakers; user IR is conformed") {
