@@ -1,4 +1,5 @@
-// JUCE wrapper tests (NR-02, NR-03, NR-04). Built with -DNIGHTRIG_BUILD_PLUGINS=ON.
+// JUCE wrapper tests (NR-02, NR-03, NR-04). Target nightrig_wrapper_tests,
+// built with -DNIGHTRIG_BUILD_PLUGINS=ON -DNIGHTRIG_BUILD_WRAPPER_TESTS=ON.
 // No DAW needed: the processor is driven directly, a listener stands in for the host.
 #include "NightrigProcessor.h"
 #include "nightrig/eq/NightrigEq.h"

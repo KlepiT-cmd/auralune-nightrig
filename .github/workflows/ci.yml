@@ -39,10 +39,10 @@ jobs:
         run: |
           bin=$(find build/dev -type f \( -name nightrig-bench -o -name nightrig-bench.exe \) | head -1)
           "$bin"
+          "$bin" nightrig.amp
 
   plugins:
     name: Plugins + pluginval (${{ matrix.os }})
-    needs: core
     strategy:
       fail-fast: false
       matrix:
@@ -57,14 +57,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure (VST3, CLAP, Standalone, AU on macOS; AAX is built on the owner's machine only)
-        run: cmake --preset plugins
+        run: cmake --preset plugins -DNIGHTRIG_BUILD_WRAPPER_TESTS=ON
       - name: Build
         run: cmake --build --preset plugins --parallel
-      - name: Wrapper tests (sidechain, latency thread, state without audio)
-        shell: bash
-        run: |
-          t=$(find build-plugins -type f \( -name nightrig_wrapper_tests -o -name nightrig_wrapper_tests.exe \) -path '*artefacts*' | head -1)
-          test -n "$t" && "$t"
+      - name: Wrapper and editor tests
+        run: ctest --test-dir build-plugins -C Release --output-on-failure --timeout 300
       - name: Fetch pluginval
         shell: bash
         run: |

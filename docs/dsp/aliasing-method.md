@@ -24,4 +24,5 @@ aliasing measured and recorded per module in this folder (`<module>.md`).
 ## Records
 | Module | Nonlinear stages | Result |
 |---|---|---|
+| Nightrig Amp | up to 5 triodes, phase inverter, push-pull output | see `nightrig-amp.md`: budget not met by five of the eight heads; separate amplifier limits, partial record (no sweep, 15 kHz or other rates yet) |
 | Nightrig EQ | none (linear filters; dynamic gain is a slow control signal) | N/A — documented in `nightrig-eq.md` |
