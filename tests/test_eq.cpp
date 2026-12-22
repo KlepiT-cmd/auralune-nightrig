@@ -294,3 +294,19 @@ TEST("eq: rapid quality changes in linear phase settle on the last one with alig
     int peak = 0; for (int i = 1; i < 8000; ++i) if (std::fabs(imp[0][static_cast<size_t>(i)]) > std::fabs(imp[0][static_cast<size_t>(peak)])) peak = i;
     CHECK_MSG(peak == lat, "impulse at " + std::to_string(peak) + ", reported " + std::to_string(lat));
 }
+
+// NR-H2: loudness match measures per-channel energy, so pure side (L = -R)
+// is matched as well as pure mid (L = R): <= 0.2 dB after settling.
+TEST("eq: loudness match works for same and opposite polarity stereo (NR-H2)") {
+    for (int opposite = 0; opposite < 2; ++opposite) {
+        eq::NightrigEq m; setParam(m, "out.gain", 12); setParam(m, "match", 1);
+        m.prepare(kSr, 256, 2);
+        auto b = noise(2, 96000, 4242, 0.1f);
+        for (size_t i = 0; i < b[0].size(); ++i) b[1][i] = opposite ? -b[0][i] : b[0][i];
+        const auto x = b;
+        render(m, b, 256);
+        const double dbL = db(rms(b[0], 72000) / rms(x[0], 72000)), dbR = db(rms(b[1], 72000) / rms(x[1], 72000));
+        CHECK_MSG(std::fabs(dbL) <= 0.2 && std::fabs(dbR) <= 0.2,
+                  std::string(opposite ? "opposite" : "same") + " polarity residual " + std::to_string(dbL) + " / " + std::to_string(dbR) + " dB");
+    }
+}

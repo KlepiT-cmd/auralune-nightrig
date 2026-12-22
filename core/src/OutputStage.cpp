@@ -82,13 +82,18 @@ float OutputStage::matchGainDb() const noexcept { return gainToDb(matchGain_.cur
 void OutputStage::finish(float* const* io, int numChannels, int n, bool bypass, bool delta, bool loudnessMatch) noexcept {
     const int chs = std::min(numChannels, channels_);
 
-    // Loudness tracking (mean square of channel sum, dry vs wet).
+    // Loudness tracking: mean square summed per channel (energy), dry vs wet.
+    // Per-channel energy, not the channel sum, so pure side content (L = -R)
+    // is measured too (NR-H2).
     if (loudnessMatch) {
         for (int i = 0; i < n; ++i) {
-            double sIn = 0.0, sOut = 0.0;
-            for (int c = 0; c < chs; ++c) { sIn += dry_[static_cast<size_t>(c)][static_cast<size_t>(i)]; sOut += io[c][i]; }
-            msIn_ = msCoeff_ * msIn_ + (1.0 - msCoeff_) * sIn * sIn;
-            msOut_ = msCoeff_ * msOut_ + (1.0 - msCoeff_) * sOut * sOut;
+            double eIn = 0.0, eOut = 0.0;
+            for (int c = 0; c < chs; ++c) {
+                const double d = dry_[static_cast<size_t>(c)][static_cast<size_t>(i)], w = io[c][i];
+                eIn += d * d; eOut += w * w;
+            }
+            msIn_ = msCoeff_ * msIn_ + (1.0 - msCoeff_) * eIn;
+            msOut_ = msCoeff_ * msOut_ + (1.0 - msCoeff_) * eOut;
         }
         float g = 1.0f;
         if (msOut_ > 1e-12 && msIn_ > 1e-12)
