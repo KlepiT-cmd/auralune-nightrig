@@ -36,7 +36,7 @@ private:
     static constexpr int kStages = 6;
     void clear() noexcept;
     bool snap_ = true;               // first block after a reset: no ramps
-    double sr_ = 48000.0, phase_ = 0.0, rate_ = 1.0;
+    double sr_ = 48000.0, phase_ = 0.0;
     int type_ = 0, warmUp_ = 0;      // samples before a freshly started effect fades in
     LinearSmoother active_, depth_, mix_;
     std::array<DelayLine, 2> lines_;
