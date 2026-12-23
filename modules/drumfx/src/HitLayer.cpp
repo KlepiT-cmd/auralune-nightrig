@@ -9,10 +9,15 @@ static double rate(double seconds, double fs) noexcept { return 1.0 - std::exp(-
 static double lowpass(double hz, double fs) noexcept { return 1.0 - std::exp(-kTwoPi * std::min(hz, 0.45 * fs) / fs); }
 
 // --- Detector -----------------------------------------------------------------
+/** Share of a trapezoidal one-pole lowpass: unlike exp(), the same curve at every sample rate. */
+static double share(double hz, double fs) noexcept { const double g = std::tan(kPi * std::min(hz / fs, 0.45)); return g / (1.0 + g); }
+
 void HitDetector::prepare(double sampleRate) noexcept {
-    cut_ = { lowpass(90.0, sampleRate), lowpass(150.0, sampleRate), lowpass(600.0, sampleRate), lowpass(1000.0, sampleRate), lowpass(5000.0, sampleRate), lowpass(7000.0, sampleRate) };
-    up_ = rate(0.0003, sampleRate); down_ = rate(0.020, sampleRate);
-    slowUp_ = rate(0.018, sampleRate); slowDown_ = rate(0.060, sampleRate);
+    cut_ = { share(90.0, sampleRate), share(150.0, sampleRate), share(600.0, sampleRate), share(1000.0, sampleRate), share(5000.0, sampleRate) };
+    up_ = rate(0.0003, sampleRate); down_ = rate(0.040, sampleRate);
+    follow_ = rate(0.008, sampleRate); settle_ = rate(0.010, sampleRate);
+    turn_ = kTwoPi / sampleRate;
+    back_ = std::min(static_cast<int>(0.0015 * sampleRate), static_cast<int>(lows_.size()) - 2);
     skip_ = static_cast<int>(0.0015 * sampleRate);
     decide_ = skip_ + static_cast<int>(0.003 * sampleRate);
     rest_ = static_cast<int>(0.055 * sampleRate);
@@ -21,42 +26,65 @@ void HitDetector::prepare(double sampleRate) noexcept {
 }
 
 void HitDetector::reset() noexcept {
-    z_ = {}; fast_ = {}; slow_ = {}; start_ = {}; sum_ = {};
+    z_ = {}; level_ = {}; before_ = {}; energy_ = {}; start_ = {}; sum_ = {};
+    lows_.fill(0.0); at_ = 0;
+    lowEnergy_ = lowSpeed_ = ringX_ = ringY_ = 0.0;
     strength_ = peak_ = 0.0;
     wait_ = quiet_ = track_ = 0;
 }
 
-/** What grew during the onset: the low end, the body, the noise and the top, each as rms.
+/** What the hit added to the low end, the body and the noise, each as rms. See the table in the docs.
     A kick has more low end than body, a snare brings noise on top of a body, a hat has no body. */
 bool HitDetector::matches(HitFocus focus) const noexcept {
     std::array<double, kBands> rise{};
     for (size_t b = 1; b < rise.size(); ++b) rise[b] = std::sqrt(std::max(0.0, sum_[b] / (decide_ - skip_) - start_[b]));
-    const double low = rise[1], body = rise[2], noise = rise[3], top = rise[4];
-    const bool deep = low > 0.9 * body;
-    if (focus == HitFocus::Kick) return deep && body > 0.15 * low;
-    return body > noise && noise - 0.5 * top > (deep ? 0.17 : 0.08) * body;
+    const double low = rise[1], body = rise[2], noise = rise[3];
+    if (body < 0.1 * std::sqrt(sum_[0] / (decide_ - skip_))) return false; // a hat, or a flutter in something that is dying away
+    if (focus == HitFocus::Kick) return body > 0.15 * low && noise < low && low > 0.7 * body + 0.9 * noise;
+    return body > noise && noise > 0.06 * body + 0.14 * low;
 }
 
 bool HitDetector::process(double x, HitFocus focus, double threshold) noexcept {
-    // Five readings: everything, below 90 Hz, 150..600 Hz, 1..5 kHz and above 7 kHz; two poles each.
+    // Four readings: everything, below 90 Hz, 150..600 Hz and 1..5 kHz; two poles each.
     size_t used = 0;
-    const auto low = [&](double v, double a) { for (int k = 0; k < 2; ++k) { auto& z = z_[used++]; z += a * (v - z); v = z; } return v; };
-    const auto high = [&](double v, double a) { for (int k = 0; k < 2; ++k) { auto& z = z_[used++]; z += a * (v - z); v -= z; } return v; };
-    const double band[kBands] = { x, low(x, cut_[0]), low(high(x, cut_[1]), cut_[2]), low(high(x, cut_[3]), cut_[4]), high(x, cut_[5]) };
-    for (size_t b = 0; b < fast_.size(); ++b) { const double v = std::fabs(band[b]); fast_[b] += (v > fast_[b] ? up_ : down_) * (v - fast_[b]); }
-    const auto rises = [&](size_t b) { return fast_[b] > 2.0 * slow_[b]; };
-    const bool onset = quiet_ == 0 && wait_ == 0 && fast_[0] > threshold
-                       && (rises(0) || (rises(3) && fast_[3] > 0.08 * fast_[0])); // a snare over a ringing kick shows in the noise
-    for (size_t b = 0; b < slow_.size(); ++b) slow_[b] += (fast_[b] > slow_[b] ? slowUp_ : slowDown_) * (fast_[b] - slow_[b]);
+    const auto pole = [&](double v, double a) { auto& z = z_[used++]; const double d = a * (v - z), y = z + d; z = y + d; return y; };
+    const auto low = [&](double v, double a) { return pole(pole(v, a), a); };
+    const auto high = [&](double v, double a) { v -= pole(v, a); return v - pole(v, a); };
+    std::array<double, kBands> band{ x, low(x, cut_[0]), low(high(x, cut_[1]), cut_[2]), low(high(x, cut_[3]), cut_[4]) };
+    for (size_t b = 0; b < level_.size(); ++b) {
+        const double v = std::fabs(band[b]);
+        level_[b] += (v > level_[b] ? up_ : down_) * (v - level_[b]);
+        before_[b] = std::min(level_[b], before_[b] + follow_ * (level_[b] - before_[b]));
+    }
+    const auto rises = [&](size_t b) { return level_[b] > 1.7 * before_[b] && level_[b] > 0.08 * level_[0]; };
+    const bool onset = quiet_ == 0 && wait_ == 0 && level_[0] > threshold
+                       && (rises(0) || rises(2) || rises(3)); // over a ringing kick the next hit shows above the low end first
     if (quiet_ > 0) --quiet_;
-    if (track_ > 0) { --track_; strength_ = std::max(strength_, fast_[0]); }
+    if (track_ > 0) { --track_; strength_ = std::max(strength_, level_[0]); }
     bool hit = false;
     if (onset) {
-        peak_ = fast_[0];
+        peak_ = level_[0];
         if (focus == HitFocus::All) hit = true;
-        else { wait_ = decide_; for (size_t b = 0; b < start_.size(); ++b) start_[b] = slow_[b] * slow_[b]; sum_ = {}; }
-    } else if (wait_ > 0) {
-        peak_ = std::max(peak_, fast_[0]);
+        else {
+            wait_ = decide_; start_ = energy_; sum_ = {};
+            // The low end of the drum before still swings, slower than this decision takes. It goes on as a sine from
+            // a moment before the onset, which is noticed late; only what differs from that sine belongs to the new hit.
+            const double w = std::clamp(std::sqrt(lowSpeed_ / (lowEnergy_ + 1e-20)), 30.0 * turn_, 120.0 * turn_);
+            const auto past = [&](int ago) { return lows_[(at_ - static_cast<unsigned>(ago)) % lows_.size()]; };
+            const double x0 = past(back_), y0 = (past(back_) - past(back_ + 1)) / w, c = std::cos(w * back_), sn = std::sin(w * back_);
+            ringX_ = x0 * c + y0 * sn; ringY_ = y0 * c - x0 * sn;
+            ringCos_ = std::cos(w); ringSin_ = std::sin(w); start_[1] = 0.0;
+        }
+    }
+    const double slope = band[1] - lows_[(at_ - 1u) % lows_.size()];
+    lows_[at_++ % lows_.size()] = band[1];
+    lowEnergy_ += settle_ * (band[1] * band[1] - lowEnergy_); lowSpeed_ += settle_ * (slope * slope - lowSpeed_);
+    for (size_t b = 0; b < energy_.size(); ++b) energy_[b] += settle_ * (band[b] * band[b] - energy_[b]);
+    if (!onset && wait_ > 0) {
+        peak_ = std::max(peak_, level_[0]);
+        const double next = ringX_ * ringCos_ + ringY_ * ringSin_;
+        ringY_ = ringY_ * ringCos_ - ringX_ * ringSin_; ringX_ = next;
+        band[1] -= next;
         if (wait_ <= decide_ - skip_) for (size_t b = 0; b < sum_.size(); ++b) sum_[b] += band[b] * band[b];
         if (--wait_ == 0) {
             hit = matches(focus);
