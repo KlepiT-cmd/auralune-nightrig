@@ -67,6 +67,10 @@ private:
     std::array<double, 2> low_{}, high_{};
 };
 
+constexpr double kMaxTailSeconds = 30.0; // longest tail a module reports: hosts wait and bounce this long
+/** Time until the repeats have fallen by 60 dB. feedback 0..1 as given to Delay. */
+double repeatSeconds(double seconds, double feedback) noexcept;
+
 enum class ReverbType : int { Spring = 0, Room, Plate, Hall, kCount };
 
 /** Eight-line feedback delay network; the spring adds a dispersive all-pass chain. */

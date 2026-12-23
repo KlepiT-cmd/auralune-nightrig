@@ -1,5 +1,5 @@
 add_executable(nightrig_tests
-    TestMain.cpp test_core.cpp test_state.cpp test_eq.cpp test_golden.cpp test_amp.cpp test_pedals.cpp test_keysfx.cpp test_drumfx.cpp test_acousticfx.cpp)
+    TestMain.cpp test_core.cpp test_state.cpp test_eq.cpp test_golden.cpp test_amp.cpp test_pedals.cpp test_keysfx.cpp test_drumfx.cpp test_acousticfx.cpp test_shared.cpp)
 target_link_libraries(nightrig_tests PRIVATE nightrig_modules)
 target_compile_definitions(nightrig_tests PRIVATE NIGHTRIG_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
                                           NIGHTRIG_PRESET_DIR="${PROJECT_SOURCE_DIR}/presets")
@@ -18,6 +18,7 @@ add_test(NAME pedals COMMAND nightrig_tests "pedals:")
 add_test(NAME keysfx COMMAND nightrig_tests "keysfx:")
 add_test(NAME drumfx COMMAND nightrig_tests "drumfx:")
 add_test(NAME acousticfx COMMAND nightrig_tests "acousticfx:")
+add_test(NAME shared COMMAND nightrig_tests "shared:")
 add_test(NAME golden COMMAND nightrig_tests "golden")
 
 # Separate binary: it replaces global operator new to count allocations.
@@ -40,4 +41,13 @@ endif()
 # End-to-end: the CLI renders with every factory preset.
 if(TARGET nightrig-render)
     add_test(NAME render_cli COMMAND nightrig-render --list)
+endif()
+
+# RD-H1: nightrig-render reports a failed state save with a non-zero exit code.
+if(TARGET nightrig-render)
+    add_executable(nightrig_render_cli_tests TestMain.cpp test_render_cli.cpp)
+    target_link_libraries(nightrig_render_cli_tests PRIVATE nightrig_wav)
+    target_compile_definitions(nightrig_render_cli_tests PRIVATE NIGHTRIG_RENDER_EXE="$<TARGET_FILE:nightrig-render>")
+    add_dependencies(nightrig_render_cli_tests nightrig-render)
+    add_test(NAME render_cli_errors COMMAND nightrig_render_cli_tests)
 endif()

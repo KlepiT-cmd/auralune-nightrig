@@ -8,6 +8,7 @@
 #include "nightrig/core/OutputStage.h"
 #include "nightrig/core/Platform.h"
 #include "nightrig/pedals/DriveSection.h"
+#include "nightrig/pedals/HybridFx.h"
 #include <atomic>
 #include <string>
 #include <utility>

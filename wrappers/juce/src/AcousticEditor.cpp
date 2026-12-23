@@ -219,17 +219,7 @@ int AcousticEditor::currentInstrument() const { return juce::jlimit(0, acousticf
 void AcousticEditor::selectInstrument(int instrument) {
     const int from = currentInstrument();
     if (instrument == from) return;
-    auto& leaving = memory_[from];
-    leaving = acousticfx::NightrigAcousticFx::starterSettings(from);
-    for (auto& [id, v] : leaving) v = valueOf(id);
-    if (memory_.find(instrument) == memory_.end()) memory_[instrument] = acousticfx::NightrigAcousticFx::starterSettings(instrument);
-    proc_.undoManager().beginNewTransaction(); // everything below undoes as one step
-    for (const auto& [id, v] : memory_[instrument]) {
-        auto* q = proc_.parameterFor(id);
-        q->beginChangeGesture();
-        q->setValueNotifyingHost(q->convertTo0to1(v));
-        q->endChangeGesture();
-    }
+    proc_.switchType(from, acousticfx::NightrigAcousticFx::starterSettings(from), instrument, acousticfx::NightrigAcousticFx::starterSettings(instrument));
     showInstrument(instrument);
 }
 

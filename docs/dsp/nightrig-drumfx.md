@@ -29,6 +29,8 @@ that are switched on when it is chosen.
   `pedals::DriveSection` holds the oversampling, latency padding and Mix around it.
 - **Layer:** Sub Boom, Kick Punch, Snare Crack, Clap, Long Bass, Electro Tom. Each hit starts a new sound as loud as the hit; the
   one before is faded in 4 ms. Dry sets how much of the track stays; 0 replaces the drum.
+  The layer and the reverb gate listen to the track delayed by the reported latency, so they never sound before the drum.
+  They hear the mean of both sides. If the sides nearly cancel (opposite polarity), their difference is added (`core/MonoKey.h`).
 - **Reverb:** the shared reverb, plus Gated Room and Gated Plate: open for Gate Hold after a hit, then shut in 45 ms. Hits below 40 %
   of the recent loudest one do not reopen it.
 - **Delay:** the shared delay. Sync locks it to the host tempo (120 bpm without one); echoes longer than 1.5 s are halved.
@@ -47,8 +49,11 @@ Real kits differ more than these two; expect to adjust Sense.
 Starter sounds are within ±4 dB of the input for a kit peaking about −6 dBFS, factory presets within ±6 dB (tested with the gate
 off). Loud Attack settings raise peaks by up to 12 dB: watch the output meter, there is no limiter at the end.
 
-## Latency
+## Latency and tail
 40 samples at 48 kHz in every quality mode, also with the drive off.
+
+A layer sound keeps the Decay it was hit with. The reported tail covers the sounds that are still playing, whatever Decay says now.
+The limit of 30 s is described in `nightrig-pedals.md`.
 
 ## Aliasing of the drive (1 kHz at −6 dBFS, Drive 5, 48 kHz)
 Strongest non-harmonic component below 20 kHz, relative to the strongest harmonic (tested against −60 / −80 / −100 dBc):

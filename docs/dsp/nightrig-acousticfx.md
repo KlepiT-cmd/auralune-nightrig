@@ -56,7 +56,7 @@ Starter sounds are within ±3 dB of the input for the test phrases, factory pres
 louder where the compressor is on. There is no limiter at the end.
 
 ## Latency
-40 samples at 48 kHz in every quality mode, also with the drive off.
+40 samples at 48 kHz in every quality mode, also with the drive off. The reported tail is capped at 30 s, as in every module.
 
 ## Aliasing of the drive (1 kHz at −6 dBFS, Drive 5, 48 kHz)
 Strongest non-harmonic component below 20 kHz, relative to the strongest harmonic (tested against −60 / −80 / −100 dBc):

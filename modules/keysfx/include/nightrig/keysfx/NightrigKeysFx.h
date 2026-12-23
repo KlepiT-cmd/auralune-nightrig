@@ -3,9 +3,10 @@
 #pragma once
 #include "KeyVoice.h"
 #include "nightrig/core/Module.h"
+#include "nightrig/core/MonoKey.h"
 #include "nightrig/core/OutputStage.h"
-#include "nightrig/core/Oversampler.h"
 #include "nightrig/core/Platform.h"
+#include "nightrig/pedals/DriveSection.h"
 #include "nightrig/pedals/HybridFx.h"
 #include "nightrig/pedals/RotarySpeaker.h"
 #include <array>
@@ -33,7 +34,7 @@ public:
     void reset() noexcept override;
     void process(ProcessContext& ctx) noexcept override;
     /** The same in every quality mode: the longest path sets it, so switching never shifts the track. */
-    int latencySamples() const noexcept override { return latency_; }
+    int latencySamples() const noexcept override { return drive_.latency(); }
     double tailSeconds() const noexcept override;
 
     float inputPeak() noexcept { return inPeak_.exchange(0.0f); }   // UI meters: peak since the last call
@@ -57,27 +58,20 @@ private:
         std::array<int, kNumVoiceKnobs> voice;
     };
     void processChunk(float* const* ch, int nch, int n) noexcept;
-    void processDrive(double* const* x, int nch, int n) noexcept;
-    void startDrive() noexcept;
+    pedals::DriveSection::Settings driveSettings() const noexcept;
 
     ParameterStore params_;
     Index idx_{};
     double sr_ = 48000.0;
-    int maxBlock_ = 0, channels_ = 0, latency_ = 0;
+    int maxBlock_ = 0, channels_ = 0;
 
     LinearSmoother inGain_, outGain_;
     KeyVoice voice_;
     std::array<pedals::Compressor, 2> comp_;
     std::array<pedals::Wah, 2> wah_;
 
-    // Drive: runs oversampled only while it is heard; the direct path is delayed to match.
-    std::array<Oversampler, 2> over_;
-    std::array<pedals::DrivePedal, 2> drive_;
-    std::array<pedals::DelayLine, 2> direct_, align_;
-    LinearSmoother driveMix_;
-    int factor_ = 0, driveWarmUp_ = 0;
-    bool driveRunning_ = false;
-
+    pedals::DriveSection drive_;
+    MonoKey key_;                            // what the layer hears
     pedals::NoteLayer layer_;
     pedals::LoFi lofi_;
     pedals::Chopper chop_;

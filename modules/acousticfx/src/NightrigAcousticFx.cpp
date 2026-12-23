@@ -118,12 +118,9 @@ double NightrigAcousticFx::tailSeconds() const noexcept {
     if (params_.getBool(idx_.harmonyOn)) tail += 0.07;
     if (params_.getBool(idx_.ensembleOn)) tail += 0.07;
     if (params_.getBool(idx_.stringsOn)) tail += params_.get(idx_.stringsDecay);
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += delaySeconds(bpm_.load(std::memory_order_relaxed)) * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(delaySeconds(bpm_.load(std::memory_order_relaxed)), params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
 }
 
 void NightrigAcousticFx::prepare(double sampleRate, int maxBlockSize, int numChannels) {
@@ -165,7 +162,8 @@ void NightrigAcousticFx::process(ProcessContext& ctx) noexcept {
     ScopedNoDenormals noDenormals;
     const int nch = std::min(ctx.numChannels, channels_);
     if (nch <= 0 || ctx.numSamples <= 0 || maxBlock_ == 0) return;
-    bpm_.store(ctx.bpm, std::memory_order_relaxed);
+    const double bpm = pedals::beatAt(ctx, 0, sr_).bpm; // 0 = unknown, also for a bad value from the host
+    bpm_.store(bpm, std::memory_order_relaxed);
     for (int done = 0; done < ctx.numSamples;) {
         const int n = std::min(maxBlock_, ctx.numSamples - done);
         float* ch[2] = { ctx.channels[0] + done, nch > 1 ? ctx.channels[1] + done : nullptr };
@@ -173,7 +171,7 @@ void NightrigAcousticFx::process(ProcessContext& ctx) noexcept {
         output_.captureDry(ch, nch, n);
         for (int start = 0; start < n; start += kChunk) {
             float* part[2] = { ch[0] + start, nch > 1 ? ch[1] + start : nullptr };
-            processChunk(part, nch, std::min(kChunk, n - start), ctx.bpm);
+            processChunk(part, nch, std::min(kChunk, n - start), bpm);
         }
         output_.finish(ch, nch, n, params_.getBool(idx_.bypass), params_.getBool(idx_.delta), params_.getBool(idx_.match));
         done += n;
