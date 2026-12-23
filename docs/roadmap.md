@@ -16,7 +16,8 @@ the previous one has open blocking bugs (unless the owner says so).
 
 **Owner direction 2026-12-22:** instrument effects come before mixing effects, because the EQ overlaps with the
 Mastering Suite. Amp heads first, then pedals, then effects for piano and other instruments: Nightrig Keys FX is the first of these
-(first version, `docs/dsp/nightrig-keysfx.md`), Nightrig Drum FX the second (first version, `docs/dsp/nightrig-drumfx.md`).
+(first version, `docs/dsp/nightrig-keysfx.md`), Nightrig Drum FX the second (first version, `docs/dsp/nightrig-drumfx.md`),
+Nightrig Vocal FX for voices (first version, `docs/dsp/nightrig-vocalfx.md`).
 
 ## Phase 0 — current state (2026-12-17)
 - ✅ Core library, state format, Nightrig EQ, native ABI, render/bench tools — 33 tests green on Linux.

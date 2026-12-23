@@ -1,14 +1,14 @@
 # Nightrig – Windows telepítés és saját fordítás
 
-A csomagban négy plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák), a **Nightrig Keys FX** (effektek zongorához,
-elektromos zongorához, orgonához, clavhoz, szintihez), a **Nightrig Drum FX** (effektek dobsávra) és a **Nightrig EQ**.
+A csomagban öt plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák), a **Nightrig Keys FX** (effektek zongorához,
+elektromos zongorához, orgonához, clavhoz, szintihez), a **Nightrig Drum FX** (effektek dobsávra), a **Nightrig Vocal FX** (effektek énekre és beszédre) és a **Nightrig EQ**.
 
 ## A) Kész csomag telepítése (GitHub Actions-ből letöltött zip)
 
 A zipben ez van:
 
-- `Nightrig Amp.vst3`, `Nightrig Keys FX.vst3`, `Nightrig Drum FX.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
-- `Nightrig Amp.exe`, `Nightrig Keys FX.exe`, `Nightrig Drum FX.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
+- `Nightrig Amp.vst3`, `Nightrig Keys FX.vst3`, `Nightrig Drum FX.vst3`, `Nightrig Vocal FX.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
+- `Nightrig Amp.exe`, `Nightrig Keys FX.exe`, `Nightrig Drum FX.exe`, `Nightrig Vocal FX.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
 - `*.clap` – CLAP pluginok (ha a DAW-od ismeri, pl. Bitwig, Reaper)
 - `presets` – gyári presetek, a plugin *Load* gombjával tölthetők be
 
@@ -22,7 +22,7 @@ A zipben ez van:
    - **Ableton Live**: Settings → Plug-ins → *VST3 Plug-In System Folders* bekapcsolva → *Rescan*.
    - **FL Studio**: Options → Manage plugins → *Find plugins*.
    - **Cubase / Studio One**: magától megtalálja indításkor.
-5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp**, **Nightrig Keys FX**, **Nightrig Drum FX** és **Nightrig EQ**.
+5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp**, **Nightrig Keys FX**, **Nightrig Drum FX**, **Nightrig Vocal FX** és **Nightrig EQ**.
 
 Az önálló `.exe`-t elég dupla kattintással indítani. Első indításkor az *Options / Audio settings*
 menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
@@ -51,6 +51,16 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 - A *Layer* minden ütés alá saját dobhangot tesz. Teljes szerkónál a *Listens to* gombbal választod ki, hogy a lábdobra vagy a pergőre figyeljen;
   a *Dry* 0-ra állítva csak az új hang marad.
 
+### Énekhang a Nightrig Vocal FX-be
+
+- Az énekfelvétel sávjára tedd effektként, vagy élőben a mikrofon sávjára.
+- Először állítsd be a dal hangnemét (*Song key* és *Scale*). A hangolás (*Tune*) és a kíséret (*Harmony*) ehhez igazodik; *Chromatic* skálánál
+  a legközelebbi félhanghoz hangol, a kíséret pedig mindig ugyanakkora távolságra szól.
+- *Tune*: a *Speed* 10-en a kemény, robotos hangolás, 3 körül természetes. Bekapcsolva kb. 21 ms késést ad, ezt a DAW visszajátszásnál kiegyenlíti.
+  Ha éneklés közben a pluginon át hallgatod magad, felvételkor kapcsold ki.
+- Egyszerre egy énekhangot követ: kórusfelvételen vagy zenével együtt a *Tune*, a *Harmony* és a *Robot* nem lesz pontos.
+- A *Duck* éneklés közben halkítja a visszhangot és a zengést, a szünetekben felengedi.
+
 **Windows SmartScreen** figyelmeztethet, mert a fájl nincs aláírva: *További információ → Futtatás mindenképp*.
 
 ## B) Fordítás saját gépen (minden ingyenes)
@@ -70,7 +80,7 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 
    Az első futás letölti a JUCE-t (internet kell), ez pár perc. A fordítás 5–15 perc.
 5. A kész fájlok itt lesznek:
-   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigKeysFX_artefacts`, `NightrigDrumFX_artefacts`, `NightrigEQ_artefacts`)
+   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigKeysFX_artefacts`, `NightrigDrumFX_artefacts`, `NightrigVocalFX_artefacts`, `NightrigEQ_artefacts`)
    - `...\Release\Standalone\Nightrig Amp.exe`
    - `...\Release\CLAP\Nightrig Amp.clap`
 6. Telepítés: lásd fent az A) rész 2–5. lépését.

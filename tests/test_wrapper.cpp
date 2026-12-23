@@ -8,6 +8,7 @@
 #include "nightrig/drumfx/NightrigDrumFx.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/keysfx/NightrigKeysFx.h"
+#include "nightrig/vocalfx/NightrigVocalFx.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <functional>
@@ -126,6 +127,28 @@ TEST("wrapper: choosing a drum and a drum preset are one undo step each") {
     p.undo(); CHECK(value(p, "drum.type") == 2.0f); CHECK(value(p, "layer.on") == 0.0f);
 }
 
+TEST("wrapper: vocal sounds load as one undo step and leave the key of the song alone") {
+    NightrigProcessor p("nightrig.vocalfx");
+    std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+    gesture(p, "song.key", 9.0f); gesture(p, "song.scale", 2.0f); gesture(p, "voice.air", 8.0f);
+    clickTitle(*ed, vocalfx::voices()[7].name);
+    CHECK(value(p, "voice.type") == 7.0f); CHECK(value(p, "tune.on") == 1.0f); CHECK(value(p, "song.key") == 9.0f);
+    clickTitle(*ed, vocalfx::voices()[0].name);
+    CHECK_NEAR(value(p, "voice.air"), 8.0, 1e-3); CHECK(value(p, "tune.on") == 0.0f); // edits are remembered
+    std::function<juce::ComboBox*(juce::Component&)> find = [&](juce::Component& c) -> juce::ComboBox* {
+        if (auto* b = dynamic_cast<juce::ComboBox*>(&c); b != nullptr && b->getTitle() == "Factory sounds") return b;
+        for (auto* child : c.getChildren()) if (auto* b = find(*child)) return b;
+        return nullptr;
+    };
+    auto* sounds = find(*ed); REQUIRE(sounds != nullptr);
+    CHECK(sounds->getNumItems() == 25);
+    int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Instant Choir") index = i;
+    REQUIRE(index >= 0);
+    sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
+    CHECK(value(p, "voice.type") == 5.0f); CHECK(value(p, "harmony.type") == 7.0f); CHECK(value(p, "song.key") == 9.0f); CHECK(value(p, "song.scale") == 2.0f);
+    p.undo(); CHECK(value(p, "voice.type") == 0.0f); CHECK(value(p, "harmony.on") == 0.0f);
+}
+
 TEST("wrapper: chopping follows the song position of the host") {
     struct Head : juce::AudioPlayHead {
         double beat = 0.0;
@@ -171,7 +194,7 @@ TEST("wrapper: arrow-key edits are undoable") {
 }
 
 TEST("wrapper: host bypass uses the latency-compensated bypass") {
-    for (const char* id : { "nightrig.amp", "nightrig.eq", "nightrig.keysfx", "nightrig.drumfx" }) {
+    for (const char* id : { "nightrig.amp", "nightrig.eq", "nightrig.keysfx", "nightrig.drumfx", "nightrig.vocalfx" }) {
         NightrigProcessor p(id);
         REQUIRE(p.getBypassParameter() != nullptr);
         CHECK(p.getBypassParameter() == p.parameterFor("bypass"));
