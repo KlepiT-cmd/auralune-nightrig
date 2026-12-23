@@ -31,7 +31,7 @@ jobs:
       - name: Configure
         run: cmake --preset dev
       - name: Build
-        run: cmake --build --preset dev --parallel
+        run: cmake --build --preset dev --parallel 4
       - name: Test
         run: ctest --preset dev
       - name: CPU benchmark (recorded in job log for the PR)
@@ -57,12 +57,13 @@ jobs:
             pluginval: https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
             bin: pluginval.exe
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Configure (VST3, CLAP, Standalone, AU on macOS; AAX is built on the owner's machine only)
         run: cmake --preset plugins -DNIGHTRIG_BUILD_WRAPPER_TESTS=ON
       - name: Build
-        run: cmake --build --preset plugins --parallel
+        run: cmake --build --preset plugins --parallel 4 # without a number, make on macOS starts every compiler at once and runs out of memory
       - name: Wrapper and editor tests
         run: ctest --test-dir build-plugins -C Release --output-on-failure --timeout 300
       - name: Fetch pluginval
