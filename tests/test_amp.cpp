@@ -457,7 +457,7 @@ TEST("amp: switching the head or quality is the same at any block size (NR-06)")
     const std::vector<std::vector<Step>> plans = {
         { { 4096, "amp.head", 5 } },
         { { 4096, "quality", 2 }, { 9216, "quality", 0 } },
-        { { 4096, "amp.head", 5 }, { 4352, "amp.head", 2 }, { 9216, "input.source", 1 } }, // cut short while fading out
+        { { 4096, "amp.head", 5 }, { 4352, "amp.head", 2 }, { 9216, "in.source", 1 } }, // cut short while fading out
         { { 4096, "amp.head", 5 }, { 4736, "amp.head", 2 } },                              // cut short while warming up
     };
     for (size_t plan = 0; plan < plans.size(); ++plan) {
