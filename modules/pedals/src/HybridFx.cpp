@@ -325,7 +325,10 @@ Chopper::Read Chopper::readOf(const Slice& slice, double shape) const noexcept {
 void Chopper::process(float* const* ch, int nch, int n, bool on, int type, double beats, double shape, double mix, const Beat& beat) noexcept {
     mix_.setTarget(static_cast<float>(mix));
     shape_.setTarget(static_cast<float>(shape));
-    if (snap_) { for (auto* s : { &mix_, &shape_ }) s->setImmediate(s->target()); snap_ = false; }
+    if (snap_) { // right after a reset: start with the present settings, also the slice length
+        for (auto* s : { &mix_, &shape_ }) s->setImmediate(s->target());
+        beats_ = beats; snap_ = false;
+    }
     if (!active_.isSmoothing() && active_.current() <= 0.0f) {
         type_ = type; beats_ = beats;
         now_.valid = false; blend_ = 1.0;
