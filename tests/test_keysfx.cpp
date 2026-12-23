@@ -360,19 +360,19 @@ TEST("keysfx: chop cuts, reverses, repeats and scratches on the beat of the host
 TEST("keysfx: chop stays click-free and audible through jumps, loops and tempo changes") {
     // Each case gives the host's tempo and position for a block; the signal is a held low tone.
     enum Case { Steady, Jump, JumpBack, LoopInsideSlice, Faster, Slower, StepUp, StartLate, Slow, kCases };
-    double steady = 0.0;
-    for (int type = 0; type < 4; ++type) for (int kase = 0; kase < kCases; ++kase) for (int block : { 64, 512 }) {
+    std::map<double, double> steadyAt;
+    for (int type = 0; type < 4; ++type) for (int kase = 0; kase < kCases; ++kase) for (const auto& [fs, block] : std::initializer_list<std::pair<double, int>>{ { 48000.0, 64 }, { 48000.0, 512 }, { 96000.0, 512 } }) {
         NightrigKeysFx m; neutral(m); setParam(m, "chop.on", 1); setParam(m, "chop.type", static_cast<float>(type)); setParam(m, "chop.rate", kase == LoopInsideSlice ? 0.0f : 2.0f);
-        m.prepare(kFs, block, 2);
-        auto b = sine(2, 384000, 110, kFs, 0.05f);
+        m.prepare(fs, block, 2);
+        auto b = sine(2, 384000, 110, fs, 0.05f);
         for (auto& c : b) for (size_t i = 0; i < 4800; ++i) c[i] *= static_cast<float>(i) / 4800.0f; // Reverse and Stutter replay the start too
         double beat = kase == LoopInsideSlice ? 1.0 : 0.0; bool jumped = false;
         for (int pos = 0; pos < 384000; pos += block) {
-            const double t = pos / kFs;
+            const double t = pos / fs;
             double bpm = 120.0; bool playing = true;
             if (kase == Faster) bpm = 100.0 + 5.0 * t;
             if (kase == Slower) bpm = 140.0 - 5.0 * t;
-            if (kase == StepUp && t > 4.0) bpm = 150.0;
+            if (kase == StepUp && t > 3.0) bpm = 150.0;
             if (kase == Slow) bpm = 30.0;
             if (kase == StartLate) playing = t > 3.03;
             if ((kase == Jump || kase == JumpBack) && !jumped && t > 3.03) { jumped = true; beat += kase == Jump ? 4.2 : -5.8; }
@@ -380,13 +380,28 @@ TEST("keysfx: chop stays click-free and audible through jumps, loops and tempo c
             float* p[2] = { b[0].data() + pos, b[1].data() + pos };
             ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = std::min(block, 384000 - pos); ctx.bpm = bpm; ctx.beat = beat; ctx.playing = playing;
             m.process(ctx);
-            if (playing) beat += block * bpm / (60.0 * kFs);
+            if (playing) beat += block * bpm / (60.0 * fs);
         }
         double worst = 0.0; for (size_t i = 4800; i < b[0].size(); ++i) worst = std::max(worst, std::fabs(static_cast<double>(b[0][i]) - 2.0 * b[0][i - 1] + b[0][i - 2]));
-        const std::string name = "type " + std::to_string(type) + " case " + std::to_string(kase) + " block " + std::to_string(block);
-        if (kase == Steady) steady = worst;
+        const std::string name = "type " + std::to_string(type) + " case " + std::to_string(kase) + " block " + std::to_string(block) + " at " + std::to_string(static_cast<int>(fs));
+        if (kase == Steady) steadyAt[fs] = worst;
+        const double steady = steadyAt[fs];
         CHECK_MSG(steady < 1e-3 && worst < 3.0 * steady, name + ": " + std::to_string(worst * 1e6) + "e-6 vs " + std::to_string(steady * 1e6) + "e-6");
         CHECK_MSG(rms(b[0], 192000) > 0.005, name + " level " + std::to_string(rms(b[0], 192000)));
+    }
+}
+
+TEST("keysfx: chop recovers from a song position that is not a number") {
+    for (double bad : { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), 1e300 }) for (int type = 0; type < 4; ++type) {
+        NightrigKeysFx m; neutral(m); setParam(m, "chop.on", 1); setParam(m, "chop.type", static_cast<float>(type)); m.prepare(kFs, 512, 2);
+        auto b = sine(2, 96000, 110, kFs, 0.05f);
+        for (int pos = 0; pos + 512 <= 96000; pos += 512) {
+            float* p[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = 512; ctx.playing = true; ctx.bpm = 120.0;
+            ctx.beat = pos == 24064 ? bad : pos * 2.0 / kFs;
+            m.process(ctx);
+        }
+        CHECK_MSG(rms(b[0], 48000, 95000) > 0.01, "type " + std::to_string(type) + " level " + std::to_string(rms(b[0], 48000, 95000)));
     }
 }
 

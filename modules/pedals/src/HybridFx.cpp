@@ -333,12 +333,12 @@ void Chopper::process(float* const* ch, int nch, int n, bool on, int type, doubl
     const double bpm = beat.bpm > 0.0 ? std::clamp(beat.bpm, kMinBpm, kMaxBpm) : kFallbackBpm;
     const double step = bpm / (60.0 * sr_);
     double follow = 0.0; // small differences to the host, from tempo ramps or rounding, are taken up gradually
-    if (beat.playing && beat.bpm >= kMinBpm && beat.bpm <= kMaxBpm) {
+    if (beat.playing && std::isfinite(beat.position) && beat.bpm >= kMinBpm && beat.bpm <= kMaxBpm) {
         const double off = beat.position - position_;
         if (!now_.valid) position_ = beat.position;
         else if (std::fabs(off) > 0.010 * sr_ * step) { // a jump in the song
             if (blend_ >= 1.0) { position_ = beat.position; startSlice(step, true); }
-        } else follow = 0.05 * off / 32.0;
+        } else follow = std::clamp(0.05 * off / 32.0, -0.5 * step, 0.5 * step); // never backwards
     }
     if (!now_.valid) startSlice(step, false);
     const double blendStep = 1.0 / (0.005 * sr_);
