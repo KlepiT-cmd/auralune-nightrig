@@ -445,6 +445,17 @@ TEST("vocalfx: the reported tail covers the ringing effects") {
     setParam(m, "delay.on", 1); setParam(m, "delay.sync", 1); setParam(m, "delay.feedback", 5); CHECK(m.tailSeconds() > idle + 4.0);
 }
 
+TEST("vocalfx: rounding errors in the input do not change the sung voices") { // other compilers and processors round differently
+    const auto in = phrase(1.0); auto nudged = in; uint32_t seed = 7919;
+    for (auto& c : nudged) for (float& x : c) { seed = seed * 1664525u + 1013904223u; x *= 1.0f + static_cast<float>(static_cast<int>((seed >> 8) % 5) - 2) * 6e-8f; }
+    for (int t = 0; t < static_cast<int>(HarmonyType::kCount); ++t) {
+        const Settings s = { { "harmony.on", 1 }, { "harmony.type", static_cast<float>(t) }, { "song.scale", static_cast<float>(t % 4) } };
+        const auto a = run(in, s), b = run(nudged, s);
+        const double apart = loudness(minus(a, b)) - loudness(a);
+        CHECK_MSG(apart < -80.0, "harmony " + std::to_string(t) + " " + std::to_string(apart));
+    }
+}
+
 TEST("params: vocal fx ids match the golden list") {
     NightrigVocalFx m;
     const std::string path = std::string(NIGHTRIG_GOLDEN_DIR) + "/vocalfx_param_ids.txt";

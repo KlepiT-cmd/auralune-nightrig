@@ -247,7 +247,8 @@ double PitchHead::align(const VoiceMemory& m, double previous, double at, double
     const int points = static_cast<int>(period / step), reach = std::max(2, static_cast<int>(0.12 * period / step));
     const double ahead = std::min(0.5 * period, static_cast<double>(m.end() - 2) - at - reach * step);
     std::array<double, 32> score{};
-    const auto offset = [&](int i) { return static_cast<std::int64_t>(std::floor(ahead - i * step)); };
+    // Rounded, not floored: the middle point is zero up to rounding errors, and flooring would make it 0 or -1 by chance.
+    const auto offset = [&](int i) { return static_cast<std::int64_t>(std::llround(ahead - i * step)); };
     const auto from = static_cast<std::int64_t>(std::llround(previous)), to = static_cast<std::int64_t>(std::llround(at));
     int best = 0;
     for (int k = -reach; k <= reach; ++k) {
