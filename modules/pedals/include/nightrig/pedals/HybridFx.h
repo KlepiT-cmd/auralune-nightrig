@@ -2,6 +2,7 @@
 // a lo-fi converter and tempo-locked chopping. See docs/dsp/nightrig-keysfx.md.
 #pragma once
 #include "nightrig/core/Biquad.h"
+#include "nightrig/core/Module.h"
 #include "nightrig/core/Smoother.h"
 #include "nightrig/pedals/SpacePedals.h"
 #include <array>
@@ -68,6 +69,10 @@ enum class ChopType : int { Pulse = 0, Reverse, Stutter, Scratch, kCount };
 
 /** Position in the song. bpm <= 0: the host gives no tempo. */
 struct Beat { double bpm = 0.0, position = 0.0; bool playing = false; };
+
+/** The song position offset samples into the block. Hosts can send NaN, infinite or absurd values: a bad
+    tempo counts as unknown, a bad position as a stopped transport. */
+Beat beatAt(const ProcessContext& ctx, int offset, double sampleRate) noexcept;
 
 /** Cuts the sound into slices on the beat: pulses it, plays it backwards, repeats it or
     moves it to and fro like a record under the hand. */

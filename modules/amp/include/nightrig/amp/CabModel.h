@@ -36,6 +36,9 @@ public:
     int length() const noexcept { return length_; }
     /** Minimum-phase cabinet IR plus early room reflections. channel 0/1 differ in the room only. */
     void design(int cab, const MicSetup& mic, int channel, std::vector<float>& ir);
+    /** The two halves of design(): the cabinet is the costly part and the same for both channels. */
+    void designDry(int cab, const MicSetup& mic);
+    void addRoom(const MicSetup& mic, int channel, std::vector<float>& ir) const; // after designDry()
     /** Resample, trim leading silence, normalise and fade a user IR to length(). */
     void conform(const std::vector<float>& source, double sourceRate, std::vector<float>& ir);
 private:

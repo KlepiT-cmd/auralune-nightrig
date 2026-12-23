@@ -1,7 +1,10 @@
 #include "TestFramework.h"
 #include "nightrig_native.h"
+#include <atomic>
 #include <cstring>
+#include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 TEST("native ABI: enumerate, create, process, state round trip") {
@@ -40,4 +43,23 @@ TEST("native ABI: enumerate, create, process, state round trip") {
     CHECK(nr_spectrum_get(a, spec.data(), 4096, &binHz) > 0);
     CHECK(binHz > 0.0);
     nr_destroy(a); nr_destroy(b);
+}
+
+TEST("native ABI: impossible arguments are refused (NR2-12)") {
+    nr_instance* a = nr_create("nightrig.keysfx"); REQUIRE(a != nullptr);
+    for (double rate : { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -48000.0, 0.0, 1.0, 1e12 }) CHECK(nr_prepare(a, rate, 256, 2) == 0);
+    CHECK(nr_prepare(a, 48000.0, 0, 2) == 0); CHECK(nr_prepare(a, 48000.0, std::numeric_limits<int>::max(), 2) == 0); CHECK(nr_prepare(a, 48000.0, 256, 0) == 0);
+    CHECK(nr_prepare(a, 48000.0, 256, 2) == 1);
+    nr_param_set(a, 0, std::numeric_limits<float>::quiet_NaN()); CHECK(nr_param_get(a, 0) == nr_param_get(a, 0));
+    nr_process(a, nullptr, 2, 256, nullptr, 0);
+    nr_destroy(a);
+}
+
+TEST("native ABI: preparing and background updates can overlap (NR2-06)") {
+    nr_instance* a = nr_create("nightrig.amp"); REQUIRE(a != nullptr);
+    CHECK(nr_prepare(a, 48000.0, 256, 2) == 1);
+    std::atomic<bool> stop{ false };
+    std::thread worker([&] { const int mic = nr_param_index(a, "cab.position"); for (int i = 0; !stop; ++i) { nr_param_set(a, mic, static_cast<float>(i % 10)); nr_update_nonrealtime(a); } });
+    for (int i = 0; i < 12; ++i) CHECK(nr_prepare(a, i % 2 ? 48000.0 : 96000.0, 256, 2) == 1);
+    stop = true; worker.join(); nr_destroy(a);
 }

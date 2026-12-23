@@ -2,6 +2,7 @@
 // and the gate that cuts a reverb short. See docs/dsp/nightrig-drumfx.md.
 #pragma once
 #include "nightrig/core/Smoother.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -40,6 +41,8 @@ public:
     void reset(bool on) noexcept;
     /** Listens to key (mono) and adds the layer to ch. */
     void process(const double* key, float* const* ch, int nch, int n, bool on, const Settings& s) noexcept;
+    /** How long the voices that are playing now still sound. */
+    double ringSeconds() const noexcept;
     int hits() const noexcept { return hits_; }
 private:
     struct Voice {
@@ -48,6 +51,7 @@ private:
         double time = 0.0, phase = 0.0, phase2 = 0.0, hz = 50.0, decay = 0.3, gain = 0.0, fade = 1.0;
         double low = 0.0, high = 0.0, high2 = 0.0;
     };
+    static double lengthOf(const Voice& v) noexcept { return std::max(0.05, v.decay * 4.0 / 3.0); } // -80 dB; decay is the time to -60 dB
     double render(Voice& v) noexcept;
     double noise() noexcept { seed_ = seed_ * 1664525u + 1013904223u; return static_cast<double>(seed_ >> 8) / 8388608.0 - 1.0; }
     double sr_ = 48000.0, gainRate_ = 0.0, clapHigh_ = 0.0, clapLow_ = 0.0, crackHigh_ = 0.0;

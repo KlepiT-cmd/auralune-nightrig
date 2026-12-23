@@ -265,7 +265,7 @@ void AmpEditor::loadIr() {
         const auto f = fc.getResult();
         if (f.existsAsFile() && !proc_.loadIrUndoable(f))
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Nightrig Amp",
-                                                   "Could not read " + f.getFileName() + ". The current cabinet stays loaded.");
+                                                   f.getFileName() + " cannot be used: it is damaged, silent or in an unknown format. The current cabinet stays loaded.");
     });
 }
 

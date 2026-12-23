@@ -94,3 +94,8 @@ Higher tones, higher Drive settings and other sample rates have not been recorde
 | Synth & Pads | 1.9 | 1.5 | 1.5 |
 | Hybrid Rock Piano | 3.7 | 4.1 | 4.3 |
 | Grand Piano, all effects | 7.7 | 7.2 | 7.5 |
+
+## Changing the keyboard
+In the editor a keyboard brings its starter settings, or the settings it was last left with. These are saved in the project, not in
+presets. Automating the Keyboard parameter from the host changes the voice model only and leaves every other setting alone.
+Nightrig Drum FX behaves the same way.

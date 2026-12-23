@@ -103,7 +103,7 @@ void NightrigEq::prepare(double sampleRate, int maxBlockSize, int numChannels) {
     designBuf_.assign(kMaxKernel, {});
     designKernel_.assign(kMaxKernel, 0.0f);
     pendingSet_ = -1; activeSet_ = -1; prevSet_ = -1;
-    designedCounter_ = 0xffffffffu;
+    designedCounter_ = kNothingDesigned;
 
     updateNonRealtime();      // have a linear-phase kernel ready before audio starts
     consumeKernelAndSwitch(); // hand it to the convolvers
@@ -269,6 +269,8 @@ void NightrigEq::startLengthTransition(int set) noexcept {
 void NightrigEq::abortLengthTransition() noexcept {
     xstate_ = LengthXfade::Idle;
     warmSet_.store(-1, std::memory_order_release);
+    // The dropped kernel was the only one of the wanted length: have it designed again (NR2-03).
+    designedCounter_.store(kNothingDesigned, std::memory_order_release);
 }
 
 void NightrigEq::finishLengthTransition() noexcept {

@@ -20,6 +20,7 @@ public:
     int latency() const noexcept { return latency_; }
 private:
     void start(QualityMode quality, int type) noexcept;
+    void render(double* const* x, int nch, int n, const Settings& s) noexcept;
     double sr_ = 48000.0;
     std::array<Oversampler, 2> over_;
     std::array<DrivePedal, 2> drive_;

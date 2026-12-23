@@ -4,14 +4,18 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "nightrig/core/Module.h"
 #include <atomic>
+#include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace nightrig::juce_wrapper {
 
 class NightrigProcessor : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener, private juce::Timer {
 public:
+    using Settings = std::vector<std::pair<std::string, float>>; // parameter id, value
     explicit NightrigProcessor(const std::string& moduleId);
+    explicit NightrigProcessor(std::unique_ptr<Module> m);
     ~NightrigProcessor() override;
 
     // AudioProcessor
@@ -61,11 +65,14 @@ public:
     bool loadStateUndoable(const std::string& text);
     /** Load an IR and select it, as one undoable step. */
     bool loadIrUndoable(const juce::File& file);
+    /** Switch to another kind of instrument (keyboard, drum) as one undoable step. The settings of the one
+        that is left are remembered, also in the project; a new one starts with its starter settings.
+        Only the editor does this: automating the type parameter changes the voice and nothing else. */
+    void switchType(int from, const Settings& fromStarter, int to, const Settings& toStarter);
     /** Forget the history, e.g. after the host restored a project. Any thread. */
     void discardHistory() noexcept { historyStale_ = true; }
 
 private:
-    explicit NightrigProcessor(std::unique_ptr<Module> m);
     class Worker;
     void parameterValueChanged(int, float) override {}
     void parameterGestureChanged(int index, bool starting) override;
@@ -82,12 +89,14 @@ private:
     std::vector<juce::RangedAudioParameter*> params_;   // index-aligned with module params
     std::vector<float> gestureStart_;
     std::atomic<bool> historyStale_{ false };
-    juce::CriticalSection workerLock_;      // worker vs. offline render; never taken in real time
+    juce::CriticalSection workerLock_;      // worker vs. prepare and offline render; never taken in real time
     std::unique_ptr<Worker> worker_;
     juce::UndoManager undo_;
     juce::CriticalSection irLock_;          // never taken on the audio thread
     juce::File irFile_;
     std::atomic<bool> irLoaded_{ false };
+    juce::CriticalSection memoryLock_;      // never taken on the audio thread
+    std::map<int, Settings> memory_;        // what each kind of instrument was left with
 };
 
 } // namespace nightrig::juce_wrapper

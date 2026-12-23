@@ -310,3 +310,17 @@ TEST("eq: loudness match works for same and opposite polarity stereo (NR-H2)") {
                   std::string(opposite ? "opposite" : "same") + " polarity residual " + std::to_string(dbL) + " / " + std::to_string(dbR) + " dB");
     }
 }
+
+TEST("eq: a reset during a quality change still ends at the wanted latency (NR2-03)") {
+    for (int resetAt : { 0, 1024, 4096, 8192, 8704, 8960 }) for (auto [from, to] : { std::pair{ 0, 2 }, std::pair{ 2, 0 } }) {
+        eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(from));
+        m.prepare(48000.0, 256, 2);
+        setParam(m, "quality", static_cast<float>(to));
+        for (int pos = 0; pos < 48000 + resetAt; pos += 256) {
+            if (pos == resetAt) m.reset();
+            auto b = sine(2, 256, 440, 48000.0); render(m, b, 256);
+        }
+        CHECK_MSG(m.latencySamples() == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(to)) / 2,
+                  "reset at " + std::to_string(resetAt) + " towards " + std::to_string(to) + ": " + std::to_string(m.latencySamples()));
+    }
+}

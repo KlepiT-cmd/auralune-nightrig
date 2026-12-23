@@ -258,6 +258,14 @@ void LoFi::process(float* const* ch, int nch, int n, bool on, double bits, doubl
     }
 }
 
+Beat beatAt(const ProcessContext& ctx, int offset, double sampleRate) noexcept {
+    Beat b;
+    if (std::isfinite(ctx.bpm) && ctx.bpm > 0.0 && ctx.bpm < 1e4) b.bpm = ctx.bpm;
+    b.playing = ctx.playing && b.bpm > 0.0 && std::fabs(ctx.beat) < 1e7; // false for NaN
+    if (b.playing) b.position = ctx.beat + offset * b.bpm / (60.0 * sampleRate);
+    return b;
+}
+
 // --- Chopper ----------------------------------------------------------------
 void Chopper::prepare(double sampleRate) {
     sr_ = sampleRate;
