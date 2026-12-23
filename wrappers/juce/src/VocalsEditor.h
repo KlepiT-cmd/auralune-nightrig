@@ -2,7 +2,6 @@
 #include "EditorParts.h"
 #include "nightrig/vocalfx/NightrigVocalFx.h"
 #include <array>
-#include <map>
 
 namespace nightrig::juce_wrapper {
 
@@ -83,7 +82,6 @@ private:
     juce::Label latency_, activity_;     // activity: what de-esser and compressor are doing
 
     /** Each voice keeps its own settings while the editor is open. */
-    std::map<int, std::vector<std::pair<std::string, float>>> memory_;
     int shown_ = -1;
 };
 

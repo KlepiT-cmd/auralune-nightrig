@@ -38,7 +38,8 @@ One voice at a time: choirs, reverb or music on the track confuse the tracker. K
 - **Robot:** 20-band vocoder, 100 Hz–9.5 kHz, with its own carrier on the sung note (Robot: a fixed A2). Consonants switch to noise.
 - **Double:** two or four copies, 13–34 ms late, wandering by up to 3.5 ms, without the range below 160 Hz; Slap is one at 95 ms.
 - **Small Speaker:** low cut, resonance, first-order antialiased clipping, steep high cut; Crush adds the shared lo-fi converter.
-- **Duck:** turns delay or reverb down by up to 26 dB while the voice sounds.
+- **Duck:** turns delay or reverb down by up to 26 dB while the voice sounds. It listens to the voice as late as the voice is heard.
+- **Listening:** pitch and Duck hear the mean of both sides; when the sides cancel, their difference is added (`core/MonoKey.h`).
 
 ## Latency
 40 samples at 48 kHz in every quality mode. Tune adds 20 ms (960 samples) while it is on: 1000 samples, 20.8 ms. Switching it changes

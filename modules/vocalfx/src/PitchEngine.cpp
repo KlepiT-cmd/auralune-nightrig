@@ -34,20 +34,18 @@ void VoiceMemory::prepare(int samples) {
     int size = 1024;
     while (size < samples) size *= 2;
     for (auto& d : data_) d.assign(static_cast<size_t>(size), 0.0f);
-    mono_.assign(static_cast<size_t>(size), 0.0f);
     mask_ = size - 1; end_ = 0;
 }
 
 void VoiceMemory::clear() noexcept {
     for (auto& d : data_) std::fill(d.begin(), d.end(), 0.0f);
-    std::fill(mono_.begin(), mono_.end(), 0.0f);
     end_ = 0;
 }
 
-void VoiceMemory::push(double left, double right) noexcept {
+void VoiceMemory::push(double left, double right, double mono) noexcept {
     const auto i = static_cast<size_t>(end_ & mask_);
     data_[0][i] = static_cast<float>(left); data_[1][i] = static_cast<float>(right);
-    mono_[i] = static_cast<float>(0.5 * (left + right));
+    data_[kMono][i] = static_cast<float>(mono);
     ++end_;
 }
 
@@ -337,7 +335,7 @@ void PitchHead::process(const VoiceMemory& m, const PitchTracker& tracker, int n
                 index = static_cast<std::int64_t>(whole);
                 g.weights = VoiceMemory::interpolation(at - whole);
             }
-            for (int c = 0; c < channels; ++c) out[c][i] += w * m.read(c, index, g.weights);
+            for (int c = 0; c < channels; ++c) out[c][i] += w * m.read(channels == 1 ? VoiceMemory::kMono : c, index, g.weights);
         }
     }
 }

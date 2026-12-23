@@ -5,6 +5,7 @@
 #include "VocalVoice.h"
 #include "VoiceFx.h"
 #include "nightrig/core/Module.h"
+#include "nightrig/core/MonoKey.h"
 #include "nightrig/core/OutputStage.h"
 #include "nightrig/core/Platform.h"
 #include "nightrig/pedals/DriveSection.h"
@@ -78,6 +79,8 @@ private:
     std::array<pedals::DelayLine, 2> dryLines_; // keeps bypass and delta in step while Tune is switched
     std::vector<std::vector<float>> dry_;
     CleanUp clean_;
+    MonoKey monoKey_;
+    pedals::DelayLine keyDelay_;             // the ducker acts on the delayed voice
     PitchTracker tracker_;
     VoiceMemory memory_;
     PitchHead tune_;

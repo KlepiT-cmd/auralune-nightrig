@@ -120,12 +120,9 @@ double NightrigVocalFx::tailSeconds() const noexcept {
     if (params_.getBool(idx_.doubleOn)) tail += 0.1;
     if (params_.getBool(idx_.chopOn)) // the slice before, at the slowest tempo
         tail += 2.0 * kSliceBeats[params_.getInt(idx_.chopRate)] * 60.0 / pedals::Chopper::kMinBpm;
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += delaySeconds(bpm_.load(std::memory_order_relaxed)) * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(delaySeconds(bpm_.load(std::memory_order_relaxed)), params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += static_cast<double>(params_.get(idx_.reverbDecay));
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
 }
 
 void NightrigVocalFx::prepare(double sampleRate, int maxBlockSize, int numChannels) {
@@ -137,6 +134,7 @@ void NightrigVocalFx::prepare(double sampleRate, int maxBlockSize, int numChanne
     for (auto& d : duck_) d.prepare(sr_, 0.030);
     for (auto& l : dryLines_) l.prepare(tuneDelay_ + 2);
     dry_.assign(static_cast<size_t>(channels_), std::vector<float>(static_cast<size_t>(maxBlock_), 0.0f));
+    monoKey_.prepare(sr_); keyDelay_.prepare(tuneDelay_ + drive_.latency() + 4);
     clean_.prepare(sr_); tracker_.prepare(sr_); memory_.prepare(static_cast<int>(0.1 * sr_));
     harmonies_.prepare(sr_); tone_.prepare(sr_); harmonyTone_.prepare(sr_); comp_.prepare(sr_); drive_.prepare(sr_);
     robot_.prepare(sr_); double_.prepare(sr_); speaker_.prepare(sr_); chop_.prepare(sr_); mod_.prepare(sr_);
@@ -155,6 +153,7 @@ void NightrigVocalFx::reset() noexcept {
     duck_[1].setImmediate(params_.get(idx_.reverbDuck) * 0.095f);
     for (auto& l : dryLines_) l.clear();
     clean_.reset(on(idx_.cleanOn));
+    monoKey_.reset(); keyDelay_.clear();
     tracker_.reset(); memory_.clear(); tune_.reset();
     harmonies_.reset(on(idx_.harmonyOn));
     tone_.reset(); harmonyTone_.reset();
@@ -177,7 +176,7 @@ void NightrigVocalFx::process(ProcessContext& ctx) noexcept {
     ScopedNoDenormals noDenormals;
     const int nch = std::min(ctx.numChannels, channels_);
     if (nch <= 0 || ctx.numSamples <= 0 || maxBlock_ == 0) return;
-    bpm_.store(ctx.bpm, std::memory_order_relaxed);
+    bpm_.store(pedals::beatAt(ctx, 0, sr_).bpm, std::memory_order_relaxed);
     for (int done = 0; done < ctx.numSamples;) {
         const int n = std::min(maxBlock_, ctx.numSamples - done);
         float* ch[2] = { ctx.channels[0] + done, nch > 1 ? ctx.channels[1] + done : nullptr };
@@ -199,7 +198,7 @@ void NightrigVocalFx::process(ProcessContext& ctx) noexcept {
             }
             float* part[2] = { ch[0] + start, nch > 1 ? ch[1] + start : nullptr };
             // The host hears this chunk latencySamples() earlier than it is made.
-            beat_ = { ctx.bpm, ctx.beat + (done + start - latencySamples()) * ctx.bpm / (60.0 * sr_), ctx.playing && ctx.bpm > 0.0 };
+            beat_ = pedals::beatAt(ctx, done + start - latencySamples(), sr_);
             processChunk(part, nch, m);
         }
         output_.captureDry(dry, nch, n);
@@ -236,12 +235,15 @@ void NightrigVocalFx::processChunk(float* const* ch, int nch, int n) noexcept {
     const PitchTracker::Settings correction{ songKey, scale, p(idx_.tuneAmount) * 0.1, 0.4 * slowness * slowness };
     for (int i = 0; i < n; ++i) {
         const double right = nch > 1 ? x[1][i] : x[0][i];
-        key[static_cast<size_t>(i)] = 0.5 * (x[0][i] + right);
-        memory_.push(x[0][i], right);
-        tracker_.push(key[static_cast<size_t>(i)], memory_.end(), correction);
+        const double mono = nch > 1 ? monoKey_.process(x[0][i], right) : x[0][i];
+        memory_.push(x[0][i], right, mono);
+        tracker_.push(mono, memory_.end(), correction);
+        keyDelay_.push(static_cast<float>(mono));
+        key[static_cast<size_t>(i)] = keyDelay_.at(latencySamples());
     }
-    const auto& heard = tracker_.latest();
     const bool tuned = on(idx_.tuneOn), choirOn = on(idx_.harmonyOn);
+    // The robot gets the voice late when Tune is on, so it needs the note from back then.
+    const auto heard = tuned ? tracker_.at(static_cast<double>(memory_.end() - tuneDelay_)) : tracker_.latest();
     const double level = p(idx_.harmonyLevel) * 0.2;
     const bool singing = harmonies_.process(memory_, tracker_, others, nch, n, choirOn,
                                             { params_.getInt(idx_.harmonyType), p(idx_.harmonySpread) * 0.1, semitones(p(idx_.harmonyFormant)), 0.6 * level * level, tuned, songKey, scale });

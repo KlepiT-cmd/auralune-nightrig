@@ -21,15 +21,15 @@ class VoiceMemory {
 public:
     void prepare(int samples);
     void clear() noexcept;
-    void push(double left, double right) noexcept;
+    void push(double left, double right, double mono) noexcept;
     std::int64_t end() const noexcept { return end_; }                 // number of samples pushed
-    float mono(std::int64_t i) const noexcept { return mono_[static_cast<size_t>(i & mask_)]; }
+    float mono(std::int64_t i) const noexcept { return data_[kMono][static_cast<size_t>(i & mask_)]; }
+    static constexpr int kMono = 2; // as a channel to read: what the tracker hears
     /** Six-point interpolation around sample i; weights from interpolation(). */
     double read(int channel, std::int64_t i, const std::array<double, 6>& w) const noexcept;
     static std::array<double, 6> interpolation(double fraction) noexcept;
 private:
-    std::array<std::vector<float>, 2> data_;
-    std::vector<float> mono_;
+    std::array<std::vector<float>, 3> data_; // left, right, mono
     std::int64_t mask_ = 0, end_ = 0;
 };
 

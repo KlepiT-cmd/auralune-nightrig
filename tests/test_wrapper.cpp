@@ -307,10 +307,11 @@ TEST("wrapper: IR files with a silent side, silence or a damaged header (NR2-05)
     for (const auto& f : { silent, many, right, damaged }) f.deleteFile();
 }
 
-TEST("wrapper: remembered keyboards and drums survive closing the editor and the project (NR2-10)") {
+TEST("wrapper: remembered keyboards, drums and voices survive closing the editor and the project (NR2-10)") {
     struct Case { const char *id, *type, *knob; juce::String first, second; };
     for (const auto& c : { Case{ "nightrig.keysfx", "keys.type", "voice.body", keysfx::keyboards()[0].name, keysfx::keyboards()[4].name },
-                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name } }) {
+                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name },
+                           Case{ "nightrig.vocalfx", "voice.type", "voice.chest", vocalfx::voices()[0].name, vocalfx::voices()[2].name } }) {
         NightrigProcessor p(c.id);
         gesture(p, c.knob, 8.25f);
         { std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor()); clickTitle(*ed, c.second); }

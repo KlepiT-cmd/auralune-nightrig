@@ -220,17 +220,7 @@ int VocalsEditor::currentVoice() const { return juce::jlimit(0, vocalfx::kNumVoi
 void VocalsEditor::selectVoice(int voice) {
     const int from = currentVoice();
     if (voice == from) return;
-    auto& leaving = memory_[from];
-    leaving = vocalfx::NightrigVocalFx::starterSettings(from);
-    for (auto& [id, v] : leaving) v = valueOf(id);
-    if (memory_.find(voice) == memory_.end()) memory_[voice] = vocalfx::NightrigVocalFx::starterSettings(voice);
-    proc_.undoManager().beginNewTransaction(); // everything below undoes as one step
-    for (const auto& [id, v] : memory_[voice]) {
-        auto* q = proc_.parameterFor(id);
-        q->beginChangeGesture();
-        q->setValueNotifyingHost(q->convertTo0to1(v));
-        q->endChangeGesture();
-    }
+    proc_.switchType(from, vocalfx::NightrigVocalFx::starterSettings(from), voice, vocalfx::NightrigVocalFx::starterSettings(voice));
     showVoice(voice);
 }
 

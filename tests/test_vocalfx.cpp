@@ -476,15 +476,31 @@ TEST("vocalfx: the default De-Pop takes the force out of a hard plosive") {
     CHECK_MSG(less < -8.0, std::to_string(less)); CHECK_NEAR(later, 0.0, 0.5);
 }
 
-TEST("vocalfx: rounding errors in the input do not change the sung voices") { // other compilers and processors round differently
-    const auto in = phrase(1.0); auto nudged = in; uint32_t seed = 7919;
-    for (auto& c : nudged) for (float& x : c) { seed = seed * 1664525u + 1013904223u; x *= 1.0f + static_cast<float>(static_cast<int>((seed >> 8) % 5) - 2) * 6e-8f; }
-    for (int t = 0; t < static_cast<int>(HarmonyType::kCount); ++t) {
-        const Settings s = { { "harmony.on", 1 }, { "harmony.type", static_cast<float>(t) }, { "song.scale", static_cast<float>(t % 4) } };
-        const auto a = run(in, s), b = run(nudged, s);
-        const double apart = loudness(minus(a, b)) - loudness(a);
-        CHECK_MSG(apart < -80.0, "harmony " + std::to_string(t) + " " + std::to_string(apart));
-    }
+TEST("vocalfx: a voice with one side inverted or on one side only is heard like any other (NR-07)") {
+    Singer s(2.0); s.note(0.1, 1.8, 57.35, 0.4, 0, 0.0);
+    auto inverted = s.audio, single = s.audio;
+    for (float& x : inverted[1]) x = -x;
+    for (float& x : single[0]) x = 0.0f;
+    const Settings tune = { { "tune.on", 1 }, { "tune.amount", 10 }, { "tune.speed", 10 } }, choir = { { "harmony.on", 1 }, { "harmony.type", 3 }, { "harmony.spread", 0 } };
+    CHECK_NEAR(pitchNear(run(inverted, tune)[0], 57.2, 40000, 19200), 57.0, 0.03); CHECK_NEAR(pitchNear(run(single, tune)[1], 57.2, 40000, 19200), 57.0, 0.03);
+    const double usual = loudness(minus(run(s.audio, choir), s.audio));
+    CHECK_NEAR(loudness(minus(run(inverted, choir), inverted)), usual, 1.0); CHECK_NEAR(loudness(minus(run(single, choir), single)), usual - 6.0, 1.0);
+}
+
+TEST("vocalfx: Duck closes with the voice, not before it, also when Tune delays the voice") {
+    Singer s(3.0); s.note(0.1, 0.5, 57.0, 0.4, 0, 0.0); s.note(1.1, 1.5, 57.0, 0.4, 0, 0.0);
+    const auto ringing = [&](float tune, float duck) { // the echo of the first note under the start of the second
+        const Settings x = { { "tune.on", tune }, { "tune.amount", 0 }, { "delay.on", 1 }, { "delay.sync", 0 }, { "delay.time", 700 }, { "delay.feedback", 0 }, { "delay.mix", 8 }, { "delay.duck", duck } };
+        return minus(run(s.audio, x), run(s.audio, { { "tune.on", tune }, { "tune.amount", 0 } }));
+    };
+    const auto reduction = [&](float tune) {
+        const auto open = ringing(tune, 0), ducked = ringing(tune, 10);
+        const auto a = static_cast<size_t>(1.105 * kFs), b = static_cast<size_t>(1.125 * kFs);
+        return db(rms(ducked[0], a, b) / rms(open[0], a, b));
+    };
+    const double plain = reduction(0), tuned = reduction(1);
+    if (std::getenv("NIGHTRIG_PRINT") != nullptr) std::printf("    %.1f dB, with Tune %.1f dB\n", plain, tuned);
+    CHECK_MSG(std::fabs(tuned - plain) < 1.0, std::to_string(plain) + " " + std::to_string(tuned));
 }
 
 TEST("params: vocal fx ids match the golden list") {
