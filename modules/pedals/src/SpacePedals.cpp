@@ -257,7 +257,7 @@ void Reverb::reset(bool on, int type) noexcept {
     tail_ = 0.0;
 }
 
-void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix) noexcept {
+void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix, const float* gate) noexcept {
     send_.setTarget(on ? 1.0f : 0.0f);
     dry_.setTarget(on ? dryGain(mix) : 1.0f);
     wet_.setTarget(wetGain(mix));
@@ -325,7 +325,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
         }
         phase_ += lfoStep;
         if (phase_ >= 1.0) phase_ -= 1.0;
-        const double act = active_.next(), wet = wet_.next() * act;
+        const double act = active_.next(), wet = wet_.next() * act * (gate != nullptr ? static_cast<double>(gate[i]) : 1.0);
         const float dry = dry_.next();
         const double left = y[0] - y[2] + y[4] - y[6], right = y[1] - y[3] + y[5] - y[7];
         // Hadamard matrix: lossless mixing of the eight lines.

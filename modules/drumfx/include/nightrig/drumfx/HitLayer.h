@@ -1,0 +1,75 @@
+// Hears the hits of a drum track and answers them: a synthesised drum under each hit,
+// and the gate that cuts a reverb short. See docs/dsp/nightrig-drumfx.md.
+#pragma once
+#include "nightrig/core/Smoother.h"
+#include <array>
+#include <cstdint>
+
+namespace nightrig::drumfx {
+
+enum class HitFocus : int { All = 0, Kick, Snare, kCount };
+
+/** Finds onsets in a mono signal. Kick and Snare focus wait a few milliseconds to tell the drums of a full kit apart. */
+class HitDetector {
+public:
+    void prepare(double sampleRate) noexcept;
+    void reset() noexcept;
+    /** Returns true on the sample a hit is recognised. thresholdDb: quieter hits are ignored. */
+    bool process(double x, HitFocus focus, double threshold) noexcept;
+    /** Peak level of the running hit; still rising in its first milliseconds. */
+    double strength() const noexcept { return strength_; }
+private:
+    static constexpr int kBands = 5; // everything, low end, body, noise, top
+    bool matches(HitFocus focus) const noexcept;
+    std::array<double, 6> cut_{};
+    std::array<double, 12> z_{};
+    double up_ = 0.0, down_ = 0.0, slowUp_ = 0.0, slowDown_ = 0.0;
+    std::array<double, kBands> fast_{}, slow_{};             // levels for finding an onset
+    std::array<double, kBands> start_{}, sum_{};             // energy before and during the onset
+    double strength_ = 0.0, peak_ = 0.0;
+    int wait_ = 0, quiet_ = 0, track_ = 0, skip_ = 0, decide_ = 1, rest_ = 0, listen_ = 0;
+};
+
+enum class HitSound : int { SubBoom = 0, KickPunch, SnareCrack, Clap, LongBass, ElectroTom, kCount };
+
+/** Plays a synthesised drum on every hit, as loud as the hit. */
+class HitLayer {
+public:
+    struct Settings { int sound = 0, focus = 0; double sense = 6.0, tune = 0.0, decayMs = 300.0, level = 5.0, direct = 1.0; }; // tune in semitones, direct = gain left to the track
+    void prepare(double sampleRate) noexcept;
+    void reset(bool on) noexcept;
+    /** Listens to key (mono) and adds the layer to ch. */
+    void process(const double* key, float* const* ch, int nch, int n, bool on, const Settings& s) noexcept;
+    int hits() const noexcept { return hits_; }
+private:
+    struct Voice {
+        int sound = 0;
+        bool active = false;
+        double time = 0.0, phase = 0.0, phase2 = 0.0, hz = 50.0, decay = 0.3, gain = 0.0, fade = 1.0;
+        double low = 0.0, high = 0.0, high2 = 0.0;
+    };
+    double render(Voice& v) noexcept;
+    double noise() noexcept { seed_ = seed_ * 1664525u + 1013904223u; return static_cast<double>(seed_ >> 8) / 8388608.0 - 1.0; }
+    double sr_ = 48000.0, gainRate_ = 0.0, clapHigh_ = 0.0, clapLow_ = 0.0, crackHigh_ = 0.0;
+    uint32_t seed_ = 1;
+    int next_ = 0, hits_ = 0;
+    bool snap_ = true;
+    HitDetector detector_;
+    std::array<Voice, 3> voices_;
+    LinearSmoother active_, level_, direct_;
+};
+
+/** Gain for the reverb: open on a hit, held, then shut quickly. Small hits between big ones do not reopen it. */
+class ReverbGate {
+public:
+    void prepare(double sampleRate) noexcept;
+    void reset(bool gated) noexcept;
+    void process(const double* key, float* gain, int n, bool gated, double holdMs) noexcept;
+private:
+    double sr_ = 48000.0, recent_ = 0.0, recentDown_ = 0.0, position_ = 0.0;
+    int hold_ = 0, track_ = 0;
+    HitDetector detector_;
+    LinearSmoother gated_;
+};
+
+} // namespace nightrig::drumfx
