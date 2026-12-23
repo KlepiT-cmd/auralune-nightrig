@@ -1,0 +1,211 @@
+#include "nightrig/drumfx/HitLayer.h"
+#include "nightrig/core/Platform.h"
+#include <algorithm>
+#include <cmath>
+
+namespace nightrig::drumfx {
+
+static double rate(double seconds, double fs) noexcept { return 1.0 - std::exp(-1.0 / (seconds * fs)); }
+static double lowpass(double hz, double fs) noexcept { return 1.0 - std::exp(-kTwoPi * std::min(hz, 0.45 * fs) / fs); }
+
+// --- Detector -----------------------------------------------------------------
+void HitDetector::prepare(double sampleRate) noexcept {
+    cut_ = { lowpass(90.0, sampleRate), lowpass(150.0, sampleRate), lowpass(600.0, sampleRate), lowpass(1000.0, sampleRate), lowpass(5000.0, sampleRate), lowpass(7000.0, sampleRate) };
+    up_ = rate(0.0003, sampleRate); down_ = rate(0.020, sampleRate);
+    slowUp_ = rate(0.018, sampleRate); slowDown_ = rate(0.060, sampleRate);
+    skip_ = static_cast<int>(0.0015 * sampleRate);
+    decide_ = skip_ + static_cast<int>(0.003 * sampleRate);
+    rest_ = static_cast<int>(0.055 * sampleRate);
+    listen_ = static_cast<int>(0.012 * sampleRate);
+    reset();
+}
+
+void HitDetector::reset() noexcept {
+    z_ = {}; fast_ = {}; slow_ = {}; start_ = {}; sum_ = {};
+    strength_ = peak_ = 0.0;
+    wait_ = quiet_ = track_ = 0;
+}
+
+/** What grew during the onset: the low end, the body, the noise and the top, each as rms.
+    A kick has more low end than body, a snare brings noise on top of a body, a hat has no body. */
+bool HitDetector::matches(HitFocus focus) const noexcept {
+    std::array<double, kBands> rise{};
+    for (size_t b = 1; b < rise.size(); ++b) rise[b] = std::sqrt(std::max(0.0, sum_[b] / (decide_ - skip_) - start_[b]));
+    const double low = rise[1], body = rise[2], noise = rise[3], top = rise[4];
+    const bool deep = low > 0.9 * body;
+    if (focus == HitFocus::Kick) return deep && body > 0.15 * low;
+    return body > noise && noise - 0.5 * top > (deep ? 0.17 : 0.08) * body;
+}
+
+bool HitDetector::process(double x, HitFocus focus, double threshold) noexcept {
+    // Five readings: everything, below 90 Hz, 150..600 Hz, 1..5 kHz and above 7 kHz; two poles each.
+    size_t used = 0;
+    const auto low = [&](double v, double a) { for (int k = 0; k < 2; ++k) { auto& z = z_[used++]; z += a * (v - z); v = z; } return v; };
+    const auto high = [&](double v, double a) { for (int k = 0; k < 2; ++k) { auto& z = z_[used++]; z += a * (v - z); v -= z; } return v; };
+    const double band[kBands] = { x, low(x, cut_[0]), low(high(x, cut_[1]), cut_[2]), low(high(x, cut_[3]), cut_[4]), high(x, cut_[5]) };
+    for (size_t b = 0; b < fast_.size(); ++b) { const double v = std::fabs(band[b]); fast_[b] += (v > fast_[b] ? up_ : down_) * (v - fast_[b]); }
+    const auto rises = [&](size_t b) { return fast_[b] > 2.0 * slow_[b]; };
+    const bool onset = quiet_ == 0 && wait_ == 0 && fast_[0] > threshold
+                       && (rises(0) || (rises(3) && fast_[3] > 0.08 * fast_[0])); // a snare over a ringing kick shows in the noise
+    for (size_t b = 0; b < slow_.size(); ++b) slow_[b] += (fast_[b] > slow_[b] ? slowUp_ : slowDown_) * (fast_[b] - slow_[b]);
+    if (quiet_ > 0) --quiet_;
+    if (track_ > 0) { --track_; strength_ = std::max(strength_, fast_[0]); }
+    bool hit = false;
+    if (onset) {
+        peak_ = fast_[0];
+        if (focus == HitFocus::All) hit = true;
+        else { wait_ = decide_; for (size_t b = 0; b < start_.size(); ++b) start_[b] = slow_[b] * slow_[b]; sum_ = {}; }
+    } else if (wait_ > 0) {
+        peak_ = std::max(peak_, fast_[0]);
+        if (wait_ <= decide_ - skip_) for (size_t b = 0; b < sum_.size(); ++b) sum_[b] += band[b] * band[b];
+        if (--wait_ == 0) {
+            hit = matches(focus);
+            quiet_ = rest_ / 5; // not this drum: look again soon
+        }
+    }
+    if (hit) { strength_ = peak_; track_ = listen_; quiet_ = rest_; }
+    return hit;
+}
+
+// --- Layer --------------------------------------------------------------------
+struct SoundData { double hz, level, decayScale; };
+static constexpr SoundData kSounds[] = {
+    { 48.0, 1.15, 1.0 },   // Sub Boom
+    { 55.0, 1.30, 0.7 },   // Kick Punch
+    { 185.0, 1.05, 1.0 },  // Snare Crack
+    { 1100.0, 1.70, 1.0 }, // Clap
+    { 44.0, 1.05, 1.0 },   // Long Bass
+    { 95.0, 1.30, 1.0 },   // Electro Tom
+};
+
+void HitLayer::prepare(double sampleRate) noexcept {
+    sr_ = sampleRate;
+    detector_.prepare(sr_);
+    active_.prepare(sr_, 0.015);
+    level_.prepare(sr_, 0.030);
+    direct_.prepare(sr_, 0.030);
+    gainRate_ = rate(0.0007, sr_);
+    crackHigh_ = lowpass(1800.0, sr_);
+}
+
+void HitLayer::reset(bool on) noexcept {
+    detector_.reset();
+    for (auto& v : voices_) v = Voice{};
+    active_.setImmediate(on ? 1.0f : 0.0f);
+    seed_ = 1; next_ = hits_ = 0;
+    snap_ = true;
+}
+
+double HitLayer::render(Voice& v) noexcept {
+    const double t = v.time, dt = 1.0 / sr_;
+    v.time += dt;
+    const double fall = std::exp(-6.9078 * t / v.decay); // 60 dB per decay time
+    const auto osc = [&](double hz) { v.phase += hz * dt; if (v.phase >= 1.0) v.phase -= 1.0; return std::sin(kTwoPi * v.phase); };
+    double y = 0.0;
+    switch (static_cast<HitSound>(v.sound)) {
+        case HitSound::SubBoom: y = osc(v.hz * (1.0 + 1.2 * std::exp(-t / 0.022))) * fall; break;
+        case HitSound::KickPunch: {
+            y = osc(v.hz * (1.0 + 5.0 * std::exp(-t / 0.009) + 0.8 * std::exp(-t / 0.045))) * fall;
+            v.low += clapLow_ * (noise() - v.low);
+            y = 0.9 * y + 0.5 * v.low * std::exp(-t / 0.003);
+            break;
+        }
+        case HitSound::SnareCrack: {
+            const double bend = 1.0 + 0.5 * std::exp(-t / 0.008);
+            const double shell = osc(v.hz * bend);
+            v.phase2 += 1.59 * v.hz * bend * dt; if (v.phase2 >= 1.0) v.phase2 -= 1.0;
+            const double w = noise();
+            v.high += crackHigh_ * (w - v.high);
+            y = (0.55 * shell + 0.35 * std::sin(kTwoPi * v.phase2)) * std::exp(-t / 0.035) + 0.75 * (w - v.high) * fall;
+            break;
+        }
+        case HitSound::Clap: { // three quick claps, then the tail
+            double w = noise();
+            v.high += clapHigh_ * (w - v.high); w -= v.high;
+            v.high2 += clapHigh_ * (w - v.high2); w -= v.high2;
+            v.low += clapLow_ * (w - v.low);
+            const double since = t < 0.030 ? std::fmod(t, 0.010) : t - 0.030;
+            y = 1.9 * v.low * (t < 0.030 ? std::exp(-since / 0.0035) : std::exp(-6.9078 * since / v.decay));
+            break;
+        }
+        case HitSound::LongBass: {
+            const double s = osc(v.hz * (1.0 + 2.0 * std::exp(-t / 0.012)));
+            y = (1.15 * s + 0.35 * s * s * s * s * s - 0.35 * s * s * s) * fall; // polynomial colour up to the fifth harmonic
+            break;
+        }
+        case HitSound::ElectroTom:
+        case HitSound::kCount:
+        default: y = osc(v.hz * (1.0 + 1.1 * std::exp(-t / 0.090))) * fall; break;
+    }
+    if (fall < 1e-4 && t > 0.05) v.active = false;
+    return y * std::min(1.0, t / 0.0004) * kSounds[v.sound].level;
+}
+
+void HitLayer::process(const double* key, float* const* ch, int nch, int n, bool on, const Settings& s) noexcept {
+    if (!on && !active_.isSmoothing() && active_.current() <= 0.0f) { snap_ = true; for (auto& v : voices_) v.active = false; detector_.reset(); return; }
+    active_.setTarget(on ? 1.0f : 0.0f);
+    level_.setTarget(static_cast<float>(s.level <= 0.0 ? 0.0 : dbToGain((s.level - 5.0) * 4.0)));
+    direct_.setTarget(static_cast<float>(s.direct));
+    if (snap_) { level_.setImmediate(level_.target()); direct_.setImmediate(direct_.target()); snap_ = false; }
+    const double threshold = dbToGain(-6.0 - 4.5 * s.sense), pitch = std::pow(2.0, s.tune / 12.0);
+    clapHigh_ = lowpass(700.0 * pitch, sr_); clapLow_ = lowpass(2600.0 * pitch, sr_);
+    const double fadeStep = 1.0 / (0.004 * sr_);
+    for (int i = 0; i < n; ++i) {
+        if (detector_.process(key[i], static_cast<HitFocus>(s.focus), threshold) && on) {
+            next_ = (next_ + 1) % static_cast<int>(voices_.size());
+            auto& v = voices_[static_cast<size_t>(next_)];
+            v = Voice{};
+            v.sound = s.sound; v.active = true;
+            v.hz = kSounds[s.sound].hz * pitch;
+            v.decay = std::max(0.01, s.decayMs * 0.001 * kSounds[s.sound].decayScale);
+            v.gain = detector_.strength();
+            ++hits_;
+        }
+        double y = 0.0;
+        for (size_t k = 0; k < voices_.size(); ++k) {
+            auto& v = voices_[k];
+            if (!v.active) continue;
+            if (static_cast<int>(k) == next_) v.gain += gainRate_ * (detector_.strength() - v.gain);
+            else if ((v.fade -= fadeStep) <= 0.0) { v.active = false; continue; } // a new hit cuts the one before
+            y += v.gain * v.fade * render(v);
+        }
+        const double act = active_.next(), add = act * level_.next() * y, keep = 1.0 + act * (direct_.next() - 1.0);
+        for (int c = 0; c < nch; ++c) ch[c][i] = static_cast<float>(keep * ch[c][i] + add);
+    }
+}
+
+// --- Reverb gate ----------------------------------------------------------------
+void ReverbGate::prepare(double sampleRate) noexcept {
+    sr_ = sampleRate;
+    detector_.prepare(sr_);
+    gated_.prepare(sr_, 0.030);
+    recentDown_ = rate(1.5, sr_);
+}
+
+void ReverbGate::reset(bool gated) noexcept {
+    detector_.reset();
+    gated_.setImmediate(gated ? 1.0f : 0.0f);
+    recent_ = position_ = 0.0;
+    hold_ = track_ = 0;
+}
+
+void ReverbGate::process(const double* key, float* gain, int n, bool gated, double holdMs) noexcept {
+    gated_.setTarget(gated ? 1.0f : 0.0f);
+    const double openStep = 1.0 / (0.004 * sr_), closeStep = 1.0 / (0.045 * sr_);
+    for (int i = 0; i < n; ++i) {
+        recent_ += recentDown_ * (0.0 - recent_);
+        if (detector_.process(key[i], HitFocus::All, 0.01)) track_ = static_cast<int>(0.012 * sr_);
+        if (track_ > 0) {
+            --track_;
+            const double s = detector_.strength();
+            if (s > 0.4 * recent_) hold_ = static_cast<int>(holdMs * 0.001 * sr_);
+            recent_ = std::max(recent_, s);
+        }
+        if (hold_ > 0) --hold_;
+        position_ = std::clamp(position_ + (hold_ > 0 ? openStep : -closeStep), 0.0, 1.0);
+        const double shut = position_ * position_ * (3.0 - 2.0 * position_), g = gated_.next();
+        gain[i] = static_cast<float>(1.0 + g * (shut - 1.0));
+    }
+}
+
+} // namespace nightrig::drumfx

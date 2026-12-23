@@ -74,8 +74,8 @@ class Reverb {
 public:
     void prepare(double sampleRate);
     void reset(bool on, int type) noexcept;
-    /** decay = RT60 in seconds, tone and mix 0..1. */
-    void process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix) noexcept;
+    /** decay = RT60 in seconds, tone and mix 0..1. gate: gain for the reverb alone, one per sample; nullptr = open. */
+    void process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix, const float* gate = nullptr) noexcept;
     bool ringing() const noexcept { return tail_ > 0.0; }
 private:
     static constexpr int kLines = 8, kDiffusers = 4, kSpring = 96;
