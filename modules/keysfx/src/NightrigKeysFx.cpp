@@ -108,7 +108,7 @@ double NightrigKeysFx::tailSeconds() const noexcept {
     double tail = 0.05;
     const auto& k = keyboards()[static_cast<size_t>(params_.getInt(idx_.keyboard))];
     if (k.stringGain > 0.0 && params_.get(idx_.voice[3]) > 0.0f) tail += k.stringSeconds;
-    if (params_.getBool(idx_.layerOn)) tail += pedals::NoteLayer::releaseSeconds(params_.get(idx_.layerRelease) * 0.1);
+    if (params_.getBool(idx_.layerOn)) tail += pedals::NoteLayer::kHoldSeconds + pedals::NoteLayer::releaseSeconds(params_.get(idx_.layerRelease) * 0.1);
     if (params_.getBool(idx_.chopOn)) // the slice before, at the slowest tempo
         tail += 2.0 * kSliceBeats[params_.getInt(idx_.chopRate)] * 60.0 / pedals::Chopper::kMinBpm;
     if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB

@@ -6,6 +6,7 @@
 namespace nightrig::pedals {
 
 static constexpr double kDecades = 6.907755; // time constants in a fall of 60 dB
+static constexpr double kHair = 1e-7; // keeps a position that is a rounding error short of the beat on it
 static double rate(double seconds, double fs) noexcept { return 1.0 - std::exp(-1.0 / (seconds * fs)); }
 
 // --- Note layer -------------------------------------------------------------
@@ -65,7 +66,7 @@ void NoteLayer::clear() noexcept {
         v.drift = std::fmod(0.5698402910 * static_cast<double>(i + 1), 1.0);
     }
     low1_ = {}; low2_ = {};
-    sum_ = wobble_ = loud_ = 0.0; count_ = sinceListen_ = 0;
+    sum_ = wobble_ = 0.0; count_ = sinceListen_ = 0;
     ringing_ = false;
 }
 
@@ -73,7 +74,7 @@ void NoteLayer::reset(bool on, int type) noexcept {
     clear();
     type_ = type;
     active_.setImmediate(on ? 1.0f : 0.0f);
-    snap_ = true;
+    snap_ = first_ = true;
 }
 
 // Picks the notes: a semitone band counts when it beats its neighbours, is loud enough next to
@@ -82,7 +83,6 @@ void NoteLayer::listen() noexcept {
     static constexpr std::array<std::pair<int, double>, 7> kOvertones = { { { 12, 1.10 }, { 19, 1.10 }, { 24, 1.00 }, { 28, 0.90 }, { 31, 0.60 }, { 34, 0.60 }, { 36, 0.50 } } };
     double loudest = 0.0;
     for (auto& v : voices_) { v.magnitude = 2.0 * std::abs(v.z2); loudest = std::max(loudest, v.magnitude); }
-    loud_ = loudest;
     std::array<int, kVoices> chosen{};
     int used = 0;
     const auto& sound = kLayers[static_cast<size_t>(type_)];
@@ -114,57 +114,40 @@ void NoteLayer::listen() noexcept {
     }
 }
 
-void NoteLayer::process(const double* key, float* const* ch, int nch, int n, bool on, int type, double swell, double release, double tone, double level, double direct) noexcept {
-    if (!active_.isSmoothing() && active_.current() <= 0.0f) {
-        ringing_ = false;
-        if (!on) return;
-        clear();
-        type_ = type;
-        snap_ = true;
-    }
-    active_.setTarget(on && type == type_ ? 1.0f : 0.0f);
+// Runs every 1.5 ms of audio, wherever the host cuts its blocks: note choice, vibrato and filter.
+void NoteLayer::control() noexcept {
+    listen();
     const auto& sound = kLayers[static_cast<size_t>(type_)];
-    level_.setTarget(static_cast<float>(sound.gain * 2.2 * level * level)); // 5 = about 5 dB below the instrument
-    cutoff_.setTarget(static_cast<float>(std::log(sound.dark * std::pow(sound.bright / sound.dark, tone))));
-    if (snap_) { level_.setImmediate(level_.target()); cutoff_.setImmediate(cutoff_.target()); direct_.setImmediate(static_cast<float>(direct)); snap_ = false; }
-    direct_.setTarget(static_cast<float>(direct));
-    const double up = rate(0.004 * std::pow(250.0, swell), sr_), down = rate(releaseSeconds(release) / kDecades, sr_); // swell 4 ms..1 s
-
-    // Listening
-    for (int i = 0; i < n; ++i) {
-        sum_ += key[i];
-        if (++count_ < decimate_) continue;
-        const double x = sum_ / decimate_;
-        sum_ = 0.0; count_ = 0;
-        for (auto& v : voices_) {
-            const double pr = v.pole.real(), pi = v.pole.imag(); // written out: std::complex products check for NaN
-            const double ar = pr * v.z1.real() - pi * v.z1.imag() + v.feed * x, ai = pr * v.z1.imag() + pi * v.z1.real();
-            const double br = pr * v.z2.real() - pi * v.z2.imag() + v.feed * ar, bi = pr * v.z2.imag() + pi * v.z2.real() + v.feed * ai;
-            v.z1 = { ar, ai }; v.z2 = { br, bi };
-        }
-        if (++sinceListen_ >= listenEvery_) { sinceListen_ = 0; listen(); }
-    }
-
-    // Playing
-    std::array<std::array<double, 32>, 2> out{};
-    wobble_ += n / sr_;
-    ringing_ = false;
+    const int period = listenEvery_ * decimate_;
+    wobble_ += period / sr_;
     for (int k = 0; k < kNotes; ++k) {
         auto& v = voices_[static_cast<size_t>(k)];
-        if (v.target <= 0.0 && v.env < 1e-6) { v.env = 0.0; continue; }
-        ringing_ = true;
-        const double hz = 440.0 * std::pow(2.0, (kLowest + k + sound.transpose - 69) / 12.0);
-        const double speed = 4.6 + 1.3 * v.drift;
-        double step[2];
+        if (v.target <= 0.0 && v.env <= 0.0) continue;
+        const double hz = 440.0 * std::pow(2.0, (kLowest + k + sound.transpose - 69) / 12.0), speed = 4.6 + 1.3 * v.drift;
         for (int s = 0; s < 2; ++s) {
             const double bend = (s == 0 ? -sound.detune : sound.detune) * (0.6 + 0.8 * v.drift) + sound.vibrato * std::sin(kTwoPi * (speed * wobble_ + v.drift + 0.37 * s));
-            step[s] = std::min(0.45, hz * (1.0 + bend) / sr_);
+            v.step[s] = std::min(0.45, hz * (1.0 + bend) / sr_);
         }
+    }
+    cut_ = lowpass(std::exp(static_cast<double>(cutoff_.skip(period))));
+}
+
+double NoteLayer::lowpass(double hz) const noexcept { return 1.0 - std::exp(-kTwoPi * std::min(hz, 0.45 * sr_) / sr_); }
+
+void NoteLayer::play(float* const* ch, int nch, int from, int to, double up, double down) noexcept {
+    const auto& sound = kLayers[static_cast<size_t>(type_)];
+    const int n = to - from;
+    if (n <= 0) return;
+    std::array<std::array<double, 32>, 2> out{};
+    ringing_ = false;
+    for (auto& v : voices_) {
+        if (v.target <= 0.0 && v.env < 1e-6) { v.env = 0.0; continue; }
+        ringing_ = true;
         if (sound.ratio[0] > 0.0) {
             std::array<double, 32> env;
             for (int i = 0; i < n; ++i) { v.env += (v.target > v.env ? up : down) * (v.target - v.env); env[static_cast<size_t>(i)] = v.env; }
             for (size_t s = 0; s < 2; ++s) for (size_t h = 0; h < kPartials; ++h) {
-                const double turn = step[s] * sound.ratio[h];
+                const double turn = v.step[s] * sound.ratio[h];
                 if (turn > 0.45) break;
                 double& p = v.partial[s][h];
                 double re = std::cos(kTwoPi * p) * sound.amount[h], im = std::sin(kTwoPi * p) * sound.amount[h];
@@ -181,32 +164,75 @@ void NoteLayer::process(const double* key, float* const* ch, int nch, int n, boo
             v.env += (v.target > v.env ? up : down) * (v.target - v.env);
             for (size_t s = 0; s < 2; ++s) {
                 double& p = v.phase[s];
-                p += step[s];
+                p += v.step[s];
                 if (p >= 1.0) p -= 1.0;
-                double y = 2.0 * p - 1.0 - corner(p, step[s]);
+                double y = 2.0 * p - 1.0 - corner(p, v.step[s]);
                 if (sound.pulse > 0.0) { // a pulse is the difference of two saws
                     double q = p + sound.pulse; if (q >= 1.0) q -= 1.0;
-                    y -= 2.0 * q - 1.0 - corner(q, step[s]);
+                    y -= 2.0 * q - 1.0 - corner(q, v.step[s]);
                 }
                 out[s][static_cast<size_t>(i)] += v.env * y;
             }
         }
     }
-    const double cut = 1.0 - std::exp(-kTwoPi * std::min(std::exp(static_cast<double>(cutoff_.skip(n))), 0.45 * sr_) / sr_);
     for (int i = 0; i < n; ++i) {
-        const double a = active_.next(), g = level_.next() * a, keep = 1.0 + a * (direct_.next() - 1.0);
-        for (int c = 0; c < nch; ++c) ch[c][i] *= static_cast<float>(keep);
+        const double g = level_.next() * active_.next();
+        const float keep = direct_.next();
         double y[2];
         for (size_t s = 0; s < 2; ++s) {
-            low1_[s] += cut * (out[s][static_cast<size_t>(i)] - low1_[s]);
-            low2_[s] += cut * (low1_[s] - low2_[s]);
+            low1_[s] += cut_ * (out[s][static_cast<size_t>(i)] - low1_[s]);
+            low2_[s] += cut_ * (low1_[s] - low2_[s]);
             y[s] = g * low2_[s];
         }
+        const int at = from + i;
+        for (int c = 0; c < nch; ++c) ch[c][at] *= keep;
         if (nch > 1) {
-            ch[0][i] += static_cast<float>(0.85 * y[0] + 0.35 * y[1]);
-            ch[1][i] += static_cast<float>(0.35 * y[0] + 0.85 * y[1]);
-        } else ch[0][i] += static_cast<float>(0.7 * (y[0] + y[1]));
+            ch[0][at] += static_cast<float>(0.85 * y[0] + 0.35 * y[1]);
+            ch[1][at] += static_cast<float>(0.35 * y[0] + 0.85 * y[1]);
+        } else ch[0][at] += static_cast<float>(0.7 * (y[0] + y[1]));
     }
+}
+
+void NoteLayer::process(const double* key, float* const* ch, int nch, int n, bool on, int type, double swell, double release, double tone, double level, double direct) noexcept {
+    direct_.setTarget(on ? static_cast<float>(direct) : 1.0f); // stays put while the layer changes its sound
+    if (first_) { direct_.setImmediate(direct_.target()); first_ = false; }
+    if (!active_.isSmoothing() && active_.current() <= 0.0f) {
+        ringing_ = false;
+        if (!on && !direct_.isSmoothing()) return;
+        clear();
+        type_ = type;
+        snap_ = true;
+    }
+    active_.setTarget(on && type == type_ ? 1.0f : 0.0f);
+    const auto& sound = kLayers[static_cast<size_t>(type_)];
+    level_.setTarget(static_cast<float>(sound.gain * 2.2 * level * level)); // 5 = about 5 dB below the instrument
+    cutoff_.setTarget(static_cast<float>(std::log(sound.dark * std::pow(sound.bright / sound.dark, tone))));
+    if (snap_) {
+        level_.setImmediate(level_.target()); cutoff_.setImmediate(cutoff_.target());
+        cut_ = lowpass(std::exp(static_cast<double>(cutoff_.current())));
+        snap_ = false;
+    }
+    const double up = rate(0.004 * std::pow(250.0, swell), sr_), down = rate(releaseSeconds(release) / kDecades, sr_); // swell 4 ms..1 s
+
+    int played = 0;
+    for (int i = 0; i < n; ++i) {
+        sum_ += key[i];
+        if (++count_ < decimate_) continue;
+        const double x = sum_ / decimate_;
+        sum_ = 0.0; count_ = 0;
+        for (auto& v : voices_) {
+            const double pr = v.pole.real(), pi = v.pole.imag(); // written out: std::complex products check for NaN
+            const double ar = pr * v.z1.real() - pi * v.z1.imag() + v.feed * x, ai = pr * v.z1.imag() + pi * v.z1.real();
+            const double br = pr * v.z2.real() - pi * v.z2.imag() + v.feed * ar, bi = pr * v.z2.imag() + pi * v.z2.real() + v.feed * ai;
+            v.z1 = { ar, ai }; v.z2 = { br, bi };
+        }
+        if (++sinceListen_ < listenEvery_) continue;
+        sinceListen_ = 0;
+        play(ch, nch, played, i + 1, up, down);
+        played = i + 1;
+        control();
+    }
+    play(ch, nch, played, n, up, down);
 }
 
 // --- Lo-fi ------------------------------------------------------------------
@@ -244,66 +270,104 @@ void Chopper::prepare(double sampleRate) {
 void Chopper::reset(bool on, int type) noexcept {
     for (auto& l : lines_) l.clear();
     type_ = type;
-    position_ = 0.0; slice_ = -1.0; sinceStart_ = 0; sliceLength_ = 1;
+    position_ = 0.0;
+    now_ = before_ = Slice{};
+    blend_ = 1.0;
     active_.setImmediate(on ? 1.0f : 0.0f);
     snap_ = true;
 }
 
-void Chopper::process(float* const* ch, int nch, int n, bool on, int type, double beats, double shape, double mix, const Beat& beat) noexcept {
-    mix_.setTarget(static_cast<float>(mix));
-    shape_.setTarget(static_cast<float>(shape));
-    if (snap_) { for (auto* s : { &mix_, &shape_ }) s->setImmediate(s->target()); beats_ = beats; snap_ = false; }
-    if (!active_.isSmoothing() && active_.current() <= 0.0f) {
-        type_ = type; beats_ = beats;
-        if (!on) { for (auto& l : lines_) l.clearSome(64 * n); slice_ = -1.0; position_ = 0.0; return; }
-    }
-    // A new pattern waits until the old one has faded to the direct sound.
-    active_.setTarget(on && type == type_ && std::fabs(beats - beats_) < 1e-9 ? 1.0f : 0.0f);
-    const double bpm = beat.bpm > 0.0 ? std::clamp(beat.bpm, kMinBpm, 400.0) : kFallbackBpm;
-    const double step = bpm / (60.0 * sr_);
-    if (beat.playing) position_ = beat.position;
-    const auto kind = static_cast<ChopType>(type_);
+/** Starts reading the slice at the current position; the one before fades out if it was cut short. */
+void Chopper::startSlice(double step, bool fadeOver) noexcept {
+    if (fadeOver) { before_ = now_; blend_ = 0.0; }
+    const double where = position_ / beats_ + kHair;
+    now_.number = std::floor(where);
+    now_.phase = std::clamp(where - now_.number, 0.0, 1.0);
+    now_.length = std::max(16, static_cast<int>(beats_ / step));
+    now_.age = static_cast<int>(now_.phase * beats_ / step);
+    now_.repeats = 2 + static_cast<int>(shape_.current() * 6.0 + 0.5);
+    now_.valid = true;
+}
+
+/** Gain and delay of a slice at its present age. */
+Chopper::Read Chopper::readOf(const Slice& slice, double shape) const noexcept {
     const double edge = 0.003 * sr_;
     const auto fade = [edge](double k, double length) { // rounded ends for a piece of sound
         const double t = std::clamp(std::min(k + 0.5, length - k - 0.5) / std::min(edge, 0.5 * length), 0.0, 1.0);
         return t * t * (3.0 - 2.0 * t);
     };
-    for (int i = 0; i < n; ++i) {
-        const double where = position_ / beats_ + 1e-7, slice = std::floor(where), phase = std::clamp(where - slice, 0.0, 1.0);
-        if (slice > slice_ || slice < slice_) { slice_ = slice; sinceStart_ = static_cast<int>(phase * beats_ / step); sliceLength_ = std::max(16, static_cast<int>(beats_ / step)); repeats_ = 2 + static_cast<int>(shape_.current() * 6.0 + 0.5); }
-        const double s = shape_.next(), act = active_.next(), m = act * act * (3.0 - 2.0 * act) * mix_.next();
-        const int k = std::min(sinceStart_, sliceLength_ - 1);
-        double gain = 1.0, delay = 0.0;
-        switch (kind) {
-            case ChopType::Reverse: // the slice before this one, from its end to its start
-                delay = 2.0 * k + 1.0;
-                gain = fade(k, sliceLength_) * (1.0 - s + s * std::pow(phase, 1.5)); // Shape: swells into the next beat
-                break;
-            case ChopType::Stutter: { // the first part of the slice again and again; Shape: how often
-                const int piece = std::max(8, sliceLength_ / repeats_), at = k % piece;
-                delay = k - at;
-                gain = fade(at, piece);
-                break;
-            }
-            case ChopType::Scratch: // the hand pulls the record back and lets it catch up
-                delay = 0.45 * s * sliceLength_ * (0.5 - 0.5 * std::cos(kTwoPi * phase));
-                break;
-            case ChopType::Pulse:
-            default: { // opens on the beat, closes halfway
-                const double t = std::clamp((0.55 - phase) / 0.15, 0.0, 1.0), open = std::min(1.0, (sinceStart_ + 1) / edge);
-                gain = 1.0 - s * (1.0 - open * t * t * (3.0 - 2.0 * t));
-                break;
-            }
+    const int k = std::min(slice.age, slice.length - 1);
+    switch (static_cast<ChopType>(type_)) {
+        case ChopType::Reverse: // the slice before this one, from its end to its start; Shape: swells into the next beat
+            return { fade(k, slice.length) * (1.0 - shape + shape * std::pow(slice.phase, 1.5)), 2.0 * k + 1.0 };
+        case ChopType::Stutter: { // the first part of the slice again and again; Shape: how often
+            const int piece = std::max(8, slice.length / slice.repeats), at = k % piece;
+            return { k < piece * slice.repeats ? fade(at, piece) : 0.0, static_cast<double>(k - at) }; // a few samples can remain
         }
+        case ChopType::Scratch: // the hand pulls the record back and lets it catch up
+            return { 1.0, 0.45 * shape * slice.length * (0.5 - 0.5 * std::cos(kTwoPi * slice.phase)) };
+        case ChopType::Pulse:
+        default: { // opens on the beat, closes halfway
+            const double t = std::clamp((0.55 - slice.phase) / 0.15, 0.0, 1.0), u = std::min(1.0, (slice.age + 1) / edge), open = u * u * (3.0 - 2.0 * u);
+            return { 1.0 - shape * (1.0 - open * t * t * (3.0 - 2.0 * t)), 0.0 };
+        }
+    }
+}
+
+void Chopper::process(float* const* ch, int nch, int n, bool on, int type, double beats, double shape, double mix, const Beat& beat) noexcept {
+    mix_.setTarget(static_cast<float>(mix));
+    shape_.setTarget(static_cast<float>(shape));
+    if (snap_) { for (auto* s : { &mix_, &shape_ }) s->setImmediate(s->target()); snap_ = false; }
+    if (!active_.isSmoothing() && active_.current() <= 0.0f) {
+        type_ = type; beats_ = beats;
+        now_.valid = false; blend_ = 1.0;
+        if (!on) { // keep recording, so that Reverse has something to play at once
+            position_ = 0.0;
+            for (int c = 0; c < nch; ++c) for (int i = 0; i < n; ++i) lines_[static_cast<size_t>(c)].push(ch[c][i]);
+            return;
+        }
+    }
+    // A new pattern waits until the old one has faded to the direct sound.
+    active_.setTarget(on && type == type_ && std::fabs(beats - beats_) < 1e-9 ? 1.0f : 0.0f);
+    if (!now_.valid) beats_ = beats;
+    const double bpm = beat.bpm > 0.0 ? std::clamp(beat.bpm, kMinBpm, kMaxBpm) : kFallbackBpm;
+    const double step = bpm / (60.0 * sr_);
+    double follow = 0.0; // small differences to the host, from tempo ramps or rounding, are taken up gradually
+    if (beat.playing && beat.bpm >= kMinBpm && beat.bpm <= kMaxBpm) {
+        const double off = beat.position - position_;
+        if (!now_.valid) position_ = beat.position;
+        else if (std::fabs(off) > 0.010 * sr_ * step) { // a jump in the song
+            if (blend_ >= 1.0) { position_ = beat.position; startSlice(step, true); }
+        } else follow = 0.05 * off / 32.0;
+    }
+    if (!now_.valid) startSlice(step, false);
+    const double blendStep = 1.0 / (0.005 * sr_);
+    for (int i = 0; i < n; ++i) {
+        const double where = position_ / beats_ + kHair;
+        if (where >= now_.number + 1.0 || where < now_.number) startSlice(step, now_.age < now_.length - 1 && blend_ >= 1.0);
+        now_.phase = std::clamp(where - now_.number, 0.0, 1.0);
+        const double s = shape_.next(), act = active_.next(), m = act * act * (3.0 - 2.0 * act) * mix_.next();
+        const auto read = readOf(now_, s);
+        const bool blending = blend_ < 1.0;
+        const auto old = blending ? readOf(before_, s) : read;
         for (int c = 0; c < nch; ++c) {
             auto& line = lines_[static_cast<size_t>(c)];
             const float x = ch[c][i];
             line.push(x);
-            const double y = delay < 0.5 ? x : kind == ChopType::Scratch ? line.read(std::max(1.0, delay)) : line.at(static_cast<int>(delay));
-            ch[c][i] = static_cast<float>(x + m * (gain * y - x));
+            const auto sound = [&](const Read& r) {
+                return r.gain * static_cast<double>(r.delay < 0.5 ? x : static_cast<ChopType>(type_) == ChopType::Scratch ? line.read(std::max(1.0, r.delay)) : line.at(static_cast<int>(r.delay)));
+            };
+            double y = sound(read);
+            if (blending) { const double o = sound(old); y = o + blend_ * blend_ * (3.0 - 2.0 * blend_) * (y - o); }
+            ch[c][i] = static_cast<float>(x + m * (y - x));
         }
-        ++sinceStart_;
-        position_ += step;
+        ++now_.age;
+        if (blending) {
+            blend_ = std::min(1.0, blend_ + blendStep);
+            ++before_.age;
+            before_.phase = std::min(1.0, before_.phase + step / beats_);
+        }
+        position_ += step + follow;
     }
 }
 
