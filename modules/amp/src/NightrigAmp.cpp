@@ -183,14 +183,13 @@ bool NightrigAmp::updateNonRealtime() {
 
 // Head, channel, quality and input changes: fade out, switch while silent, let the
 // filters settle, fade in.
-void NightrigAmp::updateSelection(int n) noexcept {
+void NightrigAmp::updateSelection() noexcept {
     const int head = params_.getInt(idx_.head);
     const int mode = std::min(params_.getInt(idx_.mode), headModels()[static_cast<size_t>(head)].numModes() - 1);
     const int factor = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
     const int source = params_.getInt(idx_.inSource);
     if (head == engine_.head() && mode == engine_.mode() && factor == factor_ && source == source_) {
-        if (warmUp_ > 0) warmUp_ -= n;
-        else switchFade_.setTarget(1.0f);
+        if (warmUp_ <= 0) switchFade_.setTarget(1.0f);
         return;
     }
     switchFade_.setTarget(0.0f);
@@ -232,9 +231,12 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
     for (int k = 0; k < kNumKnobs; ++k) knobs_[static_cast<size_t>(k)].setTarget(params_.get(idx_.knobs[static_cast<size_t>(k)]));
 
     float inPeak = 0.0f, outPeak = 0.0f;
-    for (int start = 0; start < n; start += kControlInterval) {
-        const int len = std::min(kControlInterval, n - start);
-        updateSelection(len);
+    for (int start = 0, len = 0; start < n; start += len) {
+        updateSelection();
+        // A step ends with the fade or the warm-up, so that a switch sounds the same at any block size.
+        len = std::min(kControlInterval, n - start);
+        if (switchFade_.isSmoothing()) len = std::min(len, switchFade_.remaining());
+        if (warmUp_ > 0) { len = std::min(len, warmUp_); warmUp_ -= len; }
         const auto& mode = headModels()[static_cast<size_t>(engine_.head())].modes[static_cast<size_t>(engine_.mode())];
         const double trim = dbToGain(mode.trimDb);
         for (int i = 0; i < len; ++i) {
