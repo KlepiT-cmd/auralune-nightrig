@@ -175,6 +175,7 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
         tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Time and Feedback while ringing
     }
     ring_ = ring;
+    for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n); // one bad sample would circulate forever
     const double lpTo = lowpass(900.0 * std::pow(12.0, tone_.skip(n)), sr_);
     if (jump) lpA_ = lpTo;
     const double lpStep = (lpTo - lpA_) / n;
@@ -203,6 +204,10 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
         for (int c = 0; c < nch; ++c) ch[c][i] = dry * ch[c][i] + wet * out[c];
     }
     lpA_ = lpTo;
+}
+
+double repeatSeconds(double seconds, double feedback) noexcept {
+    return seconds * (1.0 + 60.0 / (-20.0 * std::log10(std::clamp(feedback, 1e-3, 0.95))));
 }
 
 // --- Reverb -----------------------------------------------------------------
@@ -276,6 +281,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
         tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay while ringing
     }
     ring_ = ring;
+    for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n); // one bad sample would circulate forever
     active_.setTarget(type == type_ ? 1.0f : 0.0f); // a new type fades the old tail out first
 
     const auto& v = voice(type_);

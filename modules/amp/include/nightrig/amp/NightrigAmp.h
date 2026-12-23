@@ -40,9 +40,11 @@ public:
     double tailSeconds() const noexcept override;
     bool updateNonRealtime() override;
 
-    void setUserIr(std::vector<float> samples, double sampleRate) override { cab_.setUserIr(std::move(samples), sampleRate); }
+    bool setUserIr(std::vector<float> samples, double sampleRate) override { return cab_.setUserIr(std::move(samples), sampleRate); }
     int userCabChoice() const noexcept override { return kCabUser; }
     bool hasUserIr() const { return cab_.hasUserIr(); }
+    /** Designing a cabinet takes milliseconds: a moving microphone is followed ten times a second. */
+    double updateIntervalSeconds() const noexcept override { return 0.1; }
 
     /** The cabinet in use after resolving "Matched" (UI). */
     int resolvedCab() const noexcept;
@@ -63,7 +65,7 @@ private:
         std::array<int, kNumKnobs> knobs;
     };
     void processChunk(float* const* ch, int nch, int n) noexcept;
-    void updateSelection() noexcept;
+    void updateSelection(int n) noexcept; // n: samples in this control step
     DriveSettings driveSettings() const noexcept;
     void processSpace(float* const* ch, int nch, int n) noexcept;
 

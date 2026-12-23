@@ -2,7 +2,6 @@
 #include "EditorParts.h"
 #include "nightrig/keysfx/NightrigKeysFx.h"
 #include <array>
-#include <map>
 
 namespace nightrig::juce_wrapper {
 
@@ -73,8 +72,6 @@ private:
     juce::ToggleButton contrast_;
     juce::Label latency_;
 
-    /** Each keyboard keeps its own settings while the editor is open. */
-    std::map<int, std::vector<std::pair<std::string, float>>> memory_;
     int shown_ = -1;
     float glow_ = 0.0f;                  // keys light up with the input level
 };

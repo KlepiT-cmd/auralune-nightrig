@@ -9,5 +9,6 @@ Manual, on the owner's Windows machine (no Windows host or recorded keyboards ar
 4. Automate Rotary Speed, save and reopen the project; everything returns.
 5. 64-sample buffer at Normal quality: no dropouts.
 6. Hybrid Rock Piano: play slow chords, then a fast run. The strings follow the chords; note where they pick a wrong note.
-7. Factory sound "Ember Intro Pulse" with the song at 110 bpm: the pulses sit on the grid, also after a jump in the song.
+7. Factory sound "Ember Intro Pulse" with the song at 110 bpm: the pulses sit on the grid, also after a jump in the song,
+   in a loop shorter than a slice, and with a tempo ramp. Expect no clicks when pressing Play while a chord sounds.
 8. Judge by ear on real tracks: is each starting sound usable, too dark, too bright, too wet?

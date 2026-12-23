@@ -94,13 +94,16 @@ void NightrigEq::prepare(double sampleRate, int maxBlockSize, int numChannels) {
     scratch_.assign(static_cast<size_t>(maxBlock_), 0.0f);
     detect_.assign(static_cast<size_t>(maxBlock_), 0.0f);
 
-    for (auto& c : conv_) c.prepare(kLinearBlock, kMaxKernel);
-    for (auto& set : slots_) for (auto& s : set) conv_[0].allocateSlot(s);
+    for (auto& bank : convs_) for (auto& c : bank) c.prepare(kLinearBlock, kMaxKernel);
+    for (auto& set : slots_) for (auto& s : set) convs_[0][0].allocateSlot(s);
+    for (auto& b : xbuf_) b.assign(static_cast<size_t>(maxBlock_), 0.0f);
+    xfadeLen_ = std::max(1, static_cast<int>(std::lround(0.010 * sr_))); // 10 ms latency crossfade
+    cur_ = 0; xstate_ = LengthXfade::Idle; warmSet_ = -1;
     designFft_[0].prepare(2048); designFft_[1].prepare(4096); designFft_[2].prepare(8192);
     designBuf_.assign(kMaxKernel, {});
     designKernel_.assign(kMaxKernel, 0.0f);
     pendingSet_ = -1; activeSet_ = -1; prevSet_ = -1;
-    designedCounter_ = 0xffffffffu;
+    designedCounter_ = kNothingDesigned;
 
     updateNonRealtime();      // have a linear-phase kernel ready before audio starts
     consumeKernelAndSwitch(); // hand it to the convolvers
@@ -124,13 +127,14 @@ void NightrigEq::reset() noexcept {
         band.dynDb = 0.0f;
     }
     outGain_.setImmediate(dbToGain(params_.get(idxOutGain)));
-    for (auto& c : conv_) c.reset();
+    if (xstate_ != LengthXfade::Idle) abortLengthTransition();
+    for (auto& bank : convs_) for (auto& c : bank) c.reset();
     output_.reset();
     output_.snapTo(params_.getBool(idxBypass), params_.getBool(idxDelta));
     activePhase_ = static_cast<Phase>(params_.getInt(idxPhase));
     activePhaseAtomic_ = static_cast<int>(activePhase_);
     switchFade_.setImmediate(1.0f);
-    const auto* k = conv_[0].kernel();
+    const auto* k = conv(0).kernel();
     const int lat = (activePhase_ == Phase::Linear && k) ? kLinearBlock + k->kernelLength / 2 : 0;
     output_.setLatency(lat);
     latency_ = lat;
@@ -212,7 +216,7 @@ void NightrigEq::designKernel(int channel, int length, KernelSpectra& slot) {
         const double w = 0.42 - 0.5 * std::cos(kTwoPi * n / length) + 0.08 * std::cos(2.0 * kTwoPi * n / length);
         designKernel_[static_cast<size_t>(n)] = buf[src].real() * norm * static_cast<float>(w);
     }
-    conv_[0].computeSpectra(designKernel_.data(), length, slot);
+    convs_[0][0].computeSpectra(designKernel_.data(), length, slot); // const: no audio-thread state touched
 }
 
 bool NightrigEq::updateNonRealtime() {
@@ -220,8 +224,9 @@ bool NightrigEq::updateNonRealtime() {
     const uint32_t counter = params_.changeCounter();
     if (counter == designedCounter_) return false;
     const int active = activeSet_.load(std::memory_order_acquire), prev = prevSet_.load(std::memory_order_acquire);
+    const int warm = warmSet_.load(std::memory_order_acquire);
     int freeSet = 0;
-    while (freeSet == active || freeSet == prev) ++freeSet;
+    while (freeSet == active || freeSet == prev || freeSet == warm) ++freeSet;
     const int len = linearKernelLength(static_cast<QualityMode>(params_.getInt(idxQuality)));
     for (int c = 0; c < channels_; ++c) designKernel(c, len, slots_[static_cast<size_t>(freeSet)][static_cast<size_t>(c)]);
     designedCounter_ = counter;
@@ -230,26 +235,94 @@ bool NightrigEq::updateNonRealtime() {
 }
 
 // RT: take a freshly designed kernel and run the click-free mode-switch state machine.
-void NightrigEq::consumeKernelAndSwitch() noexcept {
-    if (prevSet_.load(std::memory_order_relaxed) != -1 && !conv_[0].isCrossfading())
-        prevSet_.store(-1, std::memory_order_release);
+//
+// Quality change in linear phase (NR-H1, NR-01): the new kernel has another
+// length, hence another latency. It is loaded into the spare convolver bank
+// and runs in parallel until its output is fully valid (kernel length + one
+// partition). Then the wet path (old bank -> new bank) and the dry path (old
+// delay tap -> new delay tap) crossfade over the same 10 ms with the same
+// per-sample gain, and the reported latency switches at the start of that
+// crossfade. Audio never drops out and bypass/delta stay continuous.
+//
+// Minimum <-> linear switches keep the fade-out / switch / fade-in path.
+void NightrigEq::installKernel(int set, bool crossfade) noexcept {
+    for (int c = 0; c < channels_; ++c) conv(c).setKernel(&slots_[static_cast<size_t>(set)][static_cast<size_t>(c)], crossfade);
+    prevSet_.store(crossfade ? activeSet_.load() : -1, std::memory_order_release);
+    activeSet_.store(set, std::memory_order_release);
+    pendingSet_.store(-1, std::memory_order_release);
+}
 
-    const int pending = pendingSet_.load(std::memory_order_acquire);
-    if (pending != -1) {
-        const auto* cur = conv_[0].kernel();
-        const int newLen = slots_[static_cast<size_t>(pending)][0].kernelLength;
-        const bool fade = activePhase_ == Phase::Linear && cur && cur->kernelLength == newLen;
-        for (int c = 0; c < channels_; ++c) conv_[static_cast<size_t>(c)].setKernel(&slots_[static_cast<size_t>(pending)][static_cast<size_t>(c)], fade);
-        prevSet_.store(fade ? activeSet_.load() : -1, std::memory_order_release);
-        activeSet_.store(pending, std::memory_order_release);
-        pendingSet_.store(-1, std::memory_order_release);
+void NightrigEq::startLengthTransition(int set) noexcept {
+    auto& bank = convs_[static_cast<size_t>(1 - cur_)];
+    for (int c = 0; c < channels_; ++c) {
+        bank[static_cast<size_t>(c)].reset();
+        bank[static_cast<size_t>(c)].setKernel(&slots_[static_cast<size_t>(set)][static_cast<size_t>(c)], false);
     }
+    warmLen_ = slots_[static_cast<size_t>(set)][0].kernelLength;
+    warmed_ = 0;
+    xfadePos_ = 0;
+    xstate_ = LengthXfade::Warming;
+    warmSet_.store(set, std::memory_order_release);
+    pendingSet_.store(-1, std::memory_order_release);
+}
+
+void NightrigEq::abortLengthTransition() noexcept {
+    xstate_ = LengthXfade::Idle;
+    warmSet_.store(-1, std::memory_order_release);
+    // The dropped kernel was the only one of the wanted length: have it designed again (NR2-03).
+    designedCounter_.store(kNothingDesigned, std::memory_order_release);
+}
+
+void NightrigEq::finishLengthTransition() noexcept {
+    cur_ = 1 - cur_;
+    xstate_ = LengthXfade::Idle;
+    prevSet_.store(-1, std::memory_order_release);
+    activeSet_.store(warmSet_.load(std::memory_order_relaxed), std::memory_order_release);
+    warmSet_.store(-1, std::memory_order_release);
+}
+
+void NightrigEq::consumeKernelAndSwitch() noexcept {
+    if (prevSet_.load(std::memory_order_relaxed) != -1 && !conv(0).isCrossfading())
+        prevSet_.store(-1, std::memory_order_release);
 
     const auto desired = static_cast<Phase>(params_.getInt(idxPhase));
     const int desiredLen = linearKernelLength(static_cast<QualityMode>(params_.getInt(idxQuality)));
-    const auto* k = conv_[0].kernel();
+
+    if (xstate_ == LengthXfade::Fading) return; // short; finishes in processChunk, then pending is handled
+    if (xstate_ == LengthXfade::Warming) {
+        if (desired != Phase::Linear || desiredLen != warmLen_) {
+            abortLengthTransition(); // phase or quality changed again: drop the warming kernel
+        } else {
+            // A band edit designed meanwhile stays pending; it is crossfaded in
+            // on the new bank right after the transition (as any band edit).
+            if (warmed_ < warmLen_ + 2 * kLinearBlock) return;
+            // New bank is valid: crossfade wet and dry to the new latency together.
+            xstate_ = LengthXfade::Fading;
+            xfadePos_ = 0;
+            const int lat = kLinearBlock + warmLen_ / 2;
+            output_.setLatency(lat, xfadeLen_);
+            latency_.store(lat, std::memory_order_release);
+            return;
+        }
+    }
+
+    const int pending = pendingSet_.load(std::memory_order_acquire);
+    if (pending != -1) {
+        const auto* cur = conv(0).kernel();
+        const int newLen = slots_[static_cast<size_t>(pending)][0].kernelLength;
+        const bool lengthChange = activePhase_ == Phase::Linear && cur && cur->kernelLength != newLen;
+        if (!lengthChange)
+            installKernel(pending, activePhase_ == Phase::Linear && cur != nullptr);
+        else if (desired == Phase::Linear && newLen == desiredLen)
+            startLengthTransition(pending);
+        else if (desired == Phase::Linear)
+            pendingSet_.store(-1, std::memory_order_release); // stale length (quality changed again): redesign
+        // else: leaving linear phase - installed once silent in minimum phase
+    }
+
+    const auto* k = conv(0).kernel();
     const bool lengthMismatch = desired == Phase::Linear && (!k || k->kernelLength != desiredLen);
-    const bool needSwitch = desired != activePhase_ || (activePhase_ == Phase::Linear && lengthMismatch);
+    const bool needSwitch = desired != activePhase_;
 
     if (!needSwitch) { switchFade_.setTarget(1.0f); return; }
     switchFade_.setTarget(0.0f);
@@ -257,7 +330,7 @@ void NightrigEq::consumeKernelAndSwitch() noexcept {
     // Silent now: switch.
     if (desired == Phase::Linear) {
         if (lengthMismatch) return; // wait for the right kernel (designed on the non-RT thread)
-        for (int c = 0; c < channels_; ++c) conv_[static_cast<size_t>(c)].reset();
+        for (int c = 0; c < channels_; ++c) conv(c).reset();
         activePhase_ = Phase::Linear;
         const int lat = kLinearBlock + k->kernelLength / 2;
         output_.setLatency(lat);
@@ -267,6 +340,8 @@ void NightrigEq::consumeKernelAndSwitch() noexcept {
         activePhase_ = Phase::Minimum;
         output_.setLatency(0);
         latency_.store(0, std::memory_order_release);
+        const int stale = pendingSet_.load(std::memory_order_acquire);
+        if (stale != -1) installKernel(stale, false); // a kernel held back while fading out of linear phase
     }
     activePhaseAtomic_.store(static_cast<int>(activePhase_), std::memory_order_release);
     switchFade_.setTarget(1.0f);
@@ -292,8 +367,8 @@ void NightrigEq::process(ProcessContext& ctx) noexcept {
 
 void NightrigEq::processChunk(float* const* ch, int nch, int n, const float* const* sc, int nsc) noexcept {
     for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n);
+    consumeKernelAndSwitch(); // before captureDry: a latency change applies to dry and wet in the same block
     output_.captureDry(ch, nch, n);
-    consumeKernelAndSwitch();
 
     const int analyserMode = params_.getInt(idxAnalyser);
     auto pushAnalyser = [&] {
@@ -318,7 +393,26 @@ void NightrigEq::processChunk(float* const* ch, int nch, int n, const float* con
             for (int b = 0; b < kNumBands; ++b) processBand(b, sub.data(), nch, len, subSc.data(), nsc);
         }
     } else {
-        for (int c = 0; c < nch; ++c) conv_[static_cast<size_t>(c)].process(ch[c], ch[c], n);
+        if (xstate_ != LengthXfade::Idle) {
+            auto& next = convs_[static_cast<size_t>(1 - cur_)];
+            for (int c = 0; c < nch; ++c) next[static_cast<size_t>(c)].process(ch[c], xbuf_[static_cast<size_t>(c)].data(), n);
+        }
+        for (int c = 0; c < nch; ++c) conv(c).process(ch[c], ch[c], n);
+        if (xstate_ == LengthXfade::Warming) {
+            warmed_ += n;
+        } else if (xstate_ == LengthXfade::Fading) {
+            // Same gain law and start sample as OutputStage's dry crossfade.
+            for (int c = 0; c < nch; ++c) {
+                const float* nb = xbuf_[static_cast<size_t>(c)].data();
+                for (int i = 0; i < n; ++i) {
+                    const int k = xfadePos_ + i;
+                    const float a = k < xfadeLen_ ? static_cast<float>(k + 1) / static_cast<float>(xfadeLen_) : 1.0f;
+                    ch[c][i] += a * (nb[i] - ch[c][i]);
+                }
+            }
+            xfadePos_ += n;
+            if (xfadePos_ >= xfadeLen_) finishLengthTransition();
+        }
         for (int b = 0; b < kNumBands; ++b) uiDynDb_[static_cast<size_t>(b)].store(0.0f, std::memory_order_relaxed);
     }
 

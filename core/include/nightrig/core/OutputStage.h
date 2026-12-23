@@ -17,7 +17,11 @@ public:
     void reset() noexcept;
     /** Jump bypass/delta to a state without a ramp (after prepare/reset/state load). */
     void snapTo(bool bypass, bool delta) noexcept;
-    void setLatency(int samples) noexcept;
+    /** Set the dry-path delay. With fadeSamples > 0 the dry path crossfades
+        linearly from the old delay to the new one over that many samples,
+        starting with the next captureDry() (gain (k+1)/fadeSamples at sample k),
+        so a latency change never jumps. */
+    void setLatency(int samples, int fadeSamples = 0) noexcept;
     int latency() const noexcept { return latency_; }
 
     void captureDry(const float* const* in, int numChannels, int n) noexcept;
@@ -28,6 +32,7 @@ public:
 private:
     double sr_ = 48000.0;
     int maxBlock_ = 0, channels_ = 0, latency_ = 0, ringSize_ = 0, writePos_ = 0;
+    int fadeFrom_ = 0, fadeLen_ = 0, fadePos_ = 0; // dry latency crossfade
     std::vector<std::vector<float>> ring_;   // dry delay lines
     std::vector<std::vector<float>> dry_;    // delayed dry for this block
     LinearSmoother bypassMix_, deltaMix_;

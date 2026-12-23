@@ -122,21 +122,13 @@ void BassEditor::setParameter(const char* id, float value) {
 void BassEditor::selectHead(int head) {
     const int from = currentHead();
     if (head == from) return;
-    PanelMemory now;
-    for (int k = 0; k < amp::kNumKnobs; ++k) now.knobs[static_cast<size_t>(k)] = valueOf(bass::NightrigBass::knobId(k));
-    now.bright = valueOf("amp.bright") > 0.5f;
-    now.deep = valueOf("amp.deep") > 0.5f;
-    now.mode = juce::roundToInt(valueOf("amp.mode"));
-    panels_[static_cast<size_t>(from)] = now;
-
-    auto& target = panels_[static_cast<size_t>(head)];
-    if (!target) target = PanelMemory{ modelOf(head).defaults, false, false, modelOf(head).startMode };
-    proc_.undoManager().beginNewTransaction(); // everything below undoes as one step
-    setParameter("amp.head", static_cast<float>(head));
-    setParameter("amp.mode", static_cast<float>(target->mode));
-    setParameter("amp.bright", target->bright ? 1.0f : 0.0f);
-    setParameter("amp.deep", target->deep ? 1.0f : 0.0f);
-    for (int k = 0; k < amp::kNumKnobs; ++k) setParameter(bass::NightrigBass::knobId(k), target->knobs[static_cast<size_t>(k)]);
+    const auto starter = [](int h) { // what a head begins with; cabinet, pedals and levels stay as they are
+        const auto& m = modelOf(h);
+        NightrigProcessor::Settings v = { { "amp.head", static_cast<float>(h) }, { "amp.mode", static_cast<float>(m.startMode) }, { "amp.bright", 0.0f }, { "amp.deep", 0.0f } };
+        for (int k = 0; k < amp::kNumKnobs; ++k) v.emplace_back(bass::NightrigBass::knobId(k), m.defaults[static_cast<size_t>(k)]);
+        return v;
+    };
+    proc_.switchType(from, starter(from), head, starter(head));
     showHead(head);
 }
 
@@ -216,7 +208,7 @@ void BassEditor::loadIr() {
         const auto f = fc.getResult();
         if (f.existsAsFile() && !proc_.loadIrUndoable(f))
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Nightrig Bass",
-                                                   "Could not read " + f.getFileName() + ". The current cabinet stays loaded.");
+                                                   f.getFileName() + " cannot be used: it is damaged, silent or in an unknown format. The current cabinet stays loaded.");
     });
 }
 

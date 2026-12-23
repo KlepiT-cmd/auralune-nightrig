@@ -4,13 +4,16 @@
 #include "nightrig/modules/Registry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
 struct nr_instance {
     nightrig::ModulePtr module;
     std::vector<float> spectrum;
+    std::mutex background; // nr_prepare and nr_update_nonrealtime use the same memory; never taken in nr_process
 };
 
 using namespace nightrig;
@@ -44,21 +47,24 @@ nr_instance* nr_create(const char* id) {
 void nr_destroy(nr_instance* inst) { delete inst; }
 
 int nr_prepare(nr_instance* inst, double sr, int maxBlock, int numChannels) {
-    if (!inst || sr <= 0.0 || maxBlock <= 0 || numChannels <= 0) return 0;
-    try { inst->module->prepare(sr, maxBlock, numChannels); return 1; } catch (...) { return 0; }
+    if (!inst || !(sr >= 8000.0 && sr <= 768000.0) || maxBlock <= 0 || maxBlock > 65536 || numChannels <= 0) return 0; // also rejects NaN
+    try { const std::lock_guard<std::mutex> lock(inst->background); inst->module->prepare(sr, maxBlock, numChannels); return 1; } catch (...) { return 0; }
 }
 
 void nr_reset(nr_instance* inst) { if (inst) inst->module->reset(); }
 
 void nr_process(nr_instance* inst, float* const* ch, int nch, int n, const float* const* sc, int nsc) {
-    if (!inst || !ch) return;
+    if (!inst || !ch || nch <= 0 || n <= 0) return;
     ProcessContext ctx;
     ctx.channels = ch; ctx.numChannels = nch; ctx.numSamples = n;
     ctx.sidechain = sc; ctx.numSidechainChannels = sc ? nsc : 0;
     inst->module->process(ctx);
 }
 
-int nr_update_nonrealtime(nr_instance* inst) { return inst && inst->module->updateNonRealtime() ? 1 : 0; }
+int nr_update_nonrealtime(nr_instance* inst) {
+    if (!inst) return 0;
+    try { const std::lock_guard<std::mutex> lock(inst->background); return inst->module->updateNonRealtime() ? 1 : 0; } catch (...) { return 0; }
+}
 int nr_latency_samples(const nr_instance* inst) { return inst ? inst->module->latencySamples() : 0; }
 double nr_tail_seconds(const nr_instance* inst) { return inst ? inst->module->tailSeconds() : 0.0; }
 int nr_supports_sidechain(const nr_instance* inst) { return inst && inst->module->supportsSidechain() ? 1 : 0; }

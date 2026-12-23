@@ -386,6 +386,18 @@ TEST("bass: gate silences hum and lets a low B ring") {
     CHECK(run(0.05f, 30.87) > -40.0);
 }
 
+TEST("bass: a silent or impossible user IR is refused, the one before stays") {
+    std::vector<float> ir(2000, 0.0f); for (size_t i = 0; i < 2000; ++i) ir[i] = 0.5f * std::exp(-static_cast<float>(i) / 60.0f);
+    NightrigBass m; setParam(m, "cab.type", static_cast<float>(NightrigBass::kCabUser));
+    CHECK(m.setUserIr(ir, kRate));
+    const auto play = [&] { m.prepare(kRate, 256, 2); const auto di = bassLine(kRate, 0.5); Buffer b{ di, di }; render(m, b, 256); return b; };
+    const auto good = play();
+    CHECK(rms(good[0]) > 0.01);
+    CHECK(!m.setUserIr(std::vector<float>(2000, 0.0f), kRate)); CHECK(!m.setUserIr(ir, 0.0));
+    CHECK(m.hasUserIr()); CHECK(play() == good);
+    CHECK(m.setUserIr({}, 0.0)); CHECK(!m.hasUserIr());
+}
+
 TEST("bass: extreme settings, all rates and block sizes stay finite") {
     for (double sr : { 44100.0, 96000.0, 192000.0 })
         for (int block : { 16, 32, 8192 })

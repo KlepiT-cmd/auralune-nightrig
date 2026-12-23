@@ -427,3 +427,63 @@ TEST("golden: drum fx reference renders match stored fingerprints") {
     for (int t = 0; t < 6; ++t) add("reverb" + std::to_string(t), 0, { { "reverb.type", static_cast<float>(t) }, { "reverb.mix", 4 } });
     checkFingerprints(std::string(NIGHTRIG_GOLDEN_DIR) + "/drumfx_render_fingerprints.txt", "Nightrig Drum FX", now);
 }
+
+/** One 5 ms bump with a peak of 0.5; the right side can be inverted or silent. */
+static Buffer bump(int frames, int at, float right = 1.0f) {
+    Buffer b(2, std::vector<float>(static_cast<size_t>(frames), 0.0f));
+    for (int i = 0; i < 240; ++i) {
+        const float v = 0.5f * static_cast<float>(std::sin(kPi * (i + 0.5) / 240.0));
+        b[0][static_cast<size_t>(at + i)] = v; b[1][static_cast<size_t>(at + i)] = right * v;
+    }
+    return b;
+}
+static void layerOnly(NightrigDrumFx& m, float decayMs) {
+    neutral(m); setParam(m, "layer.on", 1); setParam(m, "layer.type", 0); setParam(m, "layer.focus", 0); setParam(m, "layer.direct", 0);
+    setParam(m, "layer.sense", 8); setParam(m, "layer.level", 5); setParam(m, "layer.decay", decayMs);
+}
+
+TEST("drumfx: the layer never starts before the drum it follows (NR2-04)") {
+    const auto onset = [](float direct, float layer) {
+        NightrigDrumFx m; layerOnly(m, 300); setParam(m, "layer.direct", direct); setParam(m, "layer.level", layer); m.prepare(kFs, 256, 2);
+        Buffer b(2, std::vector<float>(9600, 0.0f)); b[0][4800] = b[1][4800] = 1.0f; render(m, b, 256);
+        for (size_t i = 0; i < b[0].size(); ++i) if (std::fabs(b[0][i]) > 0.01f) return static_cast<int>(i);
+        return -1;
+    };
+    const int drum = onset(10, 0), layer = onset(0, 5);
+    CHECK_MSG(drum == 4840 && layer >= drum - 2 && layer < drum + 48, std::to_string(drum) + " / " + std::to_string(layer));
+}
+
+TEST("drumfx: a layer that is still sounding stays in the reported tail when Decay is shortened (NR-05)") {
+    for (const char* change : { "layer.decay", "layer.type", "layer.on" }) {
+        NightrigDrumFx m; layerOnly(m, 3000); m.prepare(kFs, 256, 2);
+        auto b = bump(5 * 48000, 960);
+        size_t reportedEnd = 0;
+        for (int pos = 0; pos + 256 <= 5 * 48000; pos += 256) {
+            if (pos == 1280) {
+                setParam(m, change, std::string(change) == "layer.decay" ? 30.0f : std::string(change) == "layer.type" ? 1.0f : 0.0f);
+                if (change[6] == 'd') CHECK(m.tailSeconds() > 3.9);
+            }
+            float* p[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = 256; m.process(ctx);
+            if (pos == 1280) reportedEnd = static_cast<size_t>(1536 + m.tailSeconds() * kFs);
+        }
+        CHECK(m.layerHits() == 1);
+        CHECK_MSG(peak(b[0], std::min(reportedEnd, b[0].size() - 1), b[0].size()) < 1e-3, change);
+        if (change[6] == 'd') CHECK(peak(b[0], 12000, 48000) > 0.3); // the old sound really goes on
+        CHECK(m.tailSeconds() < 1.5 * 3.0);
+    }
+}
+
+TEST("drumfx: the layer hears any polarity once, without counting a hit twice (NR-07)") {
+    const auto run = [](float right) { NightrigDrumFx m; layerOnly(m, 3000); m.prepare(kFs, 256, 2); auto b = bump(48000, 960, right); render(m, b, 256); return std::pair{ m.layerHits(), peak(b[0], 0, 48000) }; };
+    const auto same = run(1.0f);
+    CHECK(same.first == 1);
+    for (float right : { -1.0f, -0.9f, -0.5f, 0.0f, 0.5f }) {
+        const auto r = run(right);
+        CHECK_MSG(r.first == 1 && r.second > 0.2 * same.second, std::to_string(right) + ": " + std::to_string(r.first) + " hits, peak " + std::to_string(r.second));
+    }
+    NightrigDrumFx a, b; for (auto* m : { &a, &b }) { layerOnly(*m, 100); m->prepare(kFs, 256, 2); }
+    auto x = groove(4.0), y = x; for (float& v : y[1]) v = -v; // the same bars, one side inverted
+    render(a, x, 256); render(b, y, 256);
+    CHECK_MSG(std::abs(a.layerHits() - b.layerHits()) <= 1, std::to_string(a.layerHits()) + " / " + std::to_string(b.layerHits()));
+}

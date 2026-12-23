@@ -3,7 +3,6 @@
 #include "nightrig/bass/NightrigBass.h"
 #include <array>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -59,9 +58,6 @@ private:
     struct Sound { std::string name, text; int head; };
     std::vector<Sound> soundList_;       // built-in presets, grouped by head
 
-    /** Each amplifier keeps its own panel while the editor is open. */
-    struct PanelMemory { std::array<float, amp::kNumKnobs> knobs{}; bool bright = false, deep = false; int mode = 0; };
-    std::array<std::optional<PanelMemory>, bass::kNumHeads> panels_;
     int shownHead_ = -1, shownMode_ = -1;
     float drive_ = 0.0f;                 // glow, follows the input level
     std::unique_ptr<juce::FileChooser> chooser_;

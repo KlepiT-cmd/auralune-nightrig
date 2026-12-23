@@ -107,12 +107,9 @@ double NightrigBass::delaySeconds(double bpm) const noexcept {
 double NightrigBass::tailSeconds() const noexcept {
     double tail = 0.15; // the cabinet
     if (params_.getBool(idx_.chopOn)) tail += 2.0 * kSliceBeats[params_.getInt(idx_.chopRate)] * 60.0 / pedals::Chopper::kMinBpm;
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += delaySeconds(bpm_.load(std::memory_order_relaxed)) * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(delaySeconds(bpm_.load(std::memory_order_relaxed)), params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
 }
 
 amp::DriveSettings NightrigBass::driveSettings() const noexcept {
@@ -199,8 +196,7 @@ void NightrigBass::updateSelection() noexcept {
     const int factor = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
     const int source = params_.getInt(idx_.inSource);
     if (head == engine_.head() && mode == engine_.mode() && factor == factor_ && source == source_) {
-        if (warmUp_ > 0) warmUp_ -= kChunk;
-        else switchFade_.setTarget(1.0f);
+        if (warmUp_ <= 0) switchFade_.setTarget(1.0f);
         return;
     }
     switchFade_.setTarget(0.0f);
@@ -220,12 +216,12 @@ void NightrigBass::process(ProcessContext& ctx) noexcept {
     ScopedNoDenormals noDenormals;
     const int nch = std::min(ctx.numChannels, channels_);
     if (nch <= 0 || ctx.numSamples <= 0 || maxBlock_ == 0) return;
-    bpm_.store(ctx.bpm, std::memory_order_relaxed);
+    bpm_.store(pedals::beatAt(ctx, 0, sr_).bpm, std::memory_order_relaxed);
     for (int done = 0; done < ctx.numSamples;) {
         const int n = std::min(maxBlock_, ctx.numSamples - done);
         float* ch[2] = { ctx.channels[0] + done, nch > 1 ? ctx.channels[1] + done : nullptr };
         // The host hears this block latencySamples() earlier than it is made.
-        beat_ = { ctx.bpm, ctx.beat + (done - latencySamples()) * ctx.bpm / (60.0 * sr_), ctx.playing && ctx.bpm > 0.0 };
+        beat_ = pedals::beatAt(ctx, done - latencySamples(), sr_);
         processChunk(ch, nch, n);
         done += n;
     }
@@ -293,9 +289,12 @@ void NightrigBass::processChunk(float* const* ch, int nch, int n) noexcept {
     for (size_t i = 0; i < knobs_.size(); ++i) knobs_[i].setTarget(params_.get(idx_.knobs[i]));
 
     float inPeak = 0.0f, outPeak = 0.0f;
-    for (int start = 0; start < n; start += kChunk) {
-        const int len = std::min(kChunk, n - start);
+    for (int start = 0, len = 0; start < n; start += len) {
         updateSelection();
+        // A step ends with the fade or the warm-up, so that a switch sounds the same at any block size.
+        len = std::min(kChunk, n - start);
+        if (switchFade_.isSmoothing()) len = std::min(len, switchFade_.remaining());
+        if (warmUp_ > 0) { len = std::min(len, warmUp_); warmUp_ -= len; }
         const double trim = dbToGain(headModels()[static_cast<size_t>(engine_.head())].modes[static_cast<size_t>(engine_.mode())].trimDb);
         for (int i = 0; i < len; ++i) {
             const float l = ch[0][start + i], r = nch > 1 ? ch[1][start + i] : l;

@@ -45,9 +45,12 @@ public:
     virtual double tailSeconds() const noexcept = 0;
     virtual bool supportsSidechain() const noexcept { return false; }
 
-    /** Background work (kernel design, IR loading...). Call from a non-RT
-        thread, e.g. a 30 Hz timer. Returns true if something was updated. */
+    /** Background work (kernel design, IR loading...). Call from one non-RT
+        thread at a time, e.g. a 30 Hz timer, and never during prepare(). Returns true if something was updated. */
     virtual bool updateNonRealtime() { return false; }
+    /** Real-time playback: shortest time between two updates that did something. Changes in
+        between are merged, the latest value wins. Offline renders update on every block. */
+    virtual double updateIntervalSeconds() const noexcept { return 0.0; }
 
     std::string saveState(const StateMap& meta = {}) const {
         return state::serialise(params(), moduleId(), stateVersion(), meta);

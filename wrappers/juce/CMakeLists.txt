@@ -112,4 +112,15 @@ if(NIGHTRIG_BUILD_WRAPPER_TESTS)
     target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets
         juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
     add_test(NAME wrapper COMMAND nightrig_wrapper_tests)
+
+    # NR-02 sidechain pointers, NR-03 latency thread, NR-04 state without audio.
+    # Own binary: it pumps the message loop (modal loops) to let the latency timer run.
+    juce_add_console_app(nightrig_wrapper_fix_tests PRODUCT_NAME "nightrig_wrapper_fix_tests")
+    target_sources(nightrig_wrapper_fix_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/test_wrapper_fixes.cpp
+        src/NightrigProcessor.cpp src/AmpEditor.cpp src/BassEditor.cpp src/DrumsEditor.cpp src/EditorParts.cpp src/EqEditor.cpp src/KeysEditor.cpp)
+    target_include_directories(nightrig_wrapper_fix_tests PRIVATE src ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(nightrig_wrapper_fix_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(nightrig_wrapper_fix_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets
+        juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
+    add_test(NAME wrapper_fixes COMMAND nightrig_wrapper_fix_tests)
 endif()

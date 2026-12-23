@@ -96,12 +96,9 @@ NightrigAmp::NightrigAmp() : params_(makeSpecs()) {
 
 double NightrigAmp::tailSeconds() const noexcept {
     double tail = 0.15; // the cabinet
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += params_.get(idx_.delayTime) * 0.001 * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(params_.get(idx_.delayTime) * 0.001, params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
 }
 
 DriveSettings NightrigAmp::driveSettings() const noexcept {
@@ -186,13 +183,13 @@ bool NightrigAmp::updateNonRealtime() {
 
 // Head, channel, quality and input changes: fade out, switch while silent, let the
 // filters settle, fade in.
-void NightrigAmp::updateSelection() noexcept {
+void NightrigAmp::updateSelection(int n) noexcept {
     const int head = params_.getInt(idx_.head);
     const int mode = std::min(params_.getInt(idx_.mode), headModels()[static_cast<size_t>(head)].numModes() - 1);
     const int factor = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
     const int source = params_.getInt(idx_.inSource);
     if (head == engine_.head() && mode == engine_.mode() && factor == factor_ && source == source_) {
-        if (warmUp_ > 0) warmUp_ -= kControlInterval;
+        if (warmUp_ > 0) warmUp_ -= n;
         else switchFade_.setTarget(1.0f);
         return;
     }
@@ -237,7 +234,7 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
     float inPeak = 0.0f, outPeak = 0.0f;
     for (int start = 0; start < n; start += kControlInterval) {
         const int len = std::min(kControlInterval, n - start);
-        updateSelection();
+        updateSelection(len);
         const auto& mode = headModels()[static_cast<size_t>(engine_.head())].modes[static_cast<size_t>(engine_.mode())];
         const double trim = dbToGain(mode.trimDb);
         for (int i = 0; i < len; ++i) {

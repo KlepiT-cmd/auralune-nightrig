@@ -153,17 +153,7 @@ int DrumsEditor::currentDrum() const { return juce::jlimit(0, drumfx::kNumDrums 
 void DrumsEditor::selectDrum(int drum) {
     const int from = currentDrum();
     if (drum == from) return;
-    auto& leaving = memory_[from];
-    leaving = drumfx::NightrigDrumFx::starterSettings(from);
-    for (auto& [id, v] : leaving) v = valueOf(id);
-    if (memory_.find(drum) == memory_.end()) memory_[drum] = drumfx::NightrigDrumFx::starterSettings(drum);
-    proc_.undoManager().beginNewTransaction(); // everything below undoes as one step
-    for (const auto& [id, v] : memory_[drum]) {
-        auto* q = proc_.parameterFor(id);
-        q->beginChangeGesture();
-        q->setValueNotifyingHost(q->convertTo0to1(v));
-        q->endChangeGesture();
-    }
+    proc_.switchType(from, drumfx::NightrigDrumFx::starterSettings(from), drum, drumfx::NightrigDrumFx::starterSettings(drum));
     showDrum(drum);
 }
 

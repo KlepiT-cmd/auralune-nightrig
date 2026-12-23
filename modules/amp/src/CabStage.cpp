@@ -1,5 +1,7 @@
 #include "nightrig/amp/CabStage.h"
 #include "nightrig/core/Platform.h"
+#include <algorithm>
+#include <cmath>
 
 namespace nightrig::amp {
 
@@ -14,12 +16,31 @@ void CabStage::prepare(double sampleRate, int channels) {
     designValid_ = false;
 }
 
-void CabStage::setUserIr(std::vector<float> samples, double sampleRate) {
-    for (auto& v : samples) v = sanitize(v); // float files may carry NaN or Inf
+int UserIrHost::loudestChannel(const float* const* ch, int numChannels, int n) noexcept {
+    int best = 0;
+    double most = -1.0;
+    for (int c = 0; c < numChannels; ++c) {
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i) { const double v = sanitize(ch[c][i]); sum += v * v; }
+        if (sum > most) { most = sum; best = c; }
+    }
+    return best;
+}
+
+bool CabStage::setUserIr(std::vector<float> samples, double sampleRate) {
+    if (!samples.empty()) {
+        if (!(sampleRate >= UserIrHost::kMinIrRate && sampleRate <= UserIrHost::kMaxIrRate)) return false;
+        const double longest = UserIrHost::kMaxIrSeconds * sampleRate;
+        if (static_cast<double>(samples.size()) > longest) samples.resize(static_cast<size_t>(longest));
+        float peak = 0.0f;
+        for (auto& v : samples) { v = sanitize(v); peak = std::max(peak, std::fabs(v)); } // float files may carry NaN or Inf
+        if (peak < 1e-5f) return false; // silence would mute the amplifier
+    }
     const std::lock_guard<std::mutex> lock(userMutex_);
     userIr_ = std::move(samples);
     userRate_ = sampleRate;
     userRevision_.fetch_add(1);
+    return true;
 }
 
 bool CabStage::hasUserIr() const { const std::lock_guard<std::mutex> lock(userMutex_); return !userIr_.empty(); }
@@ -33,13 +54,14 @@ bool CabStage::update(int id, const CabSpec& spec, bool user, const MicSetup& mi
     int freeSet = 0;
     while (freeSet == active || freeSet == prev) ++freeSet;
     auto& set = slots_[static_cast<size_t>(freeSet)];
+    if (user) {
+        const std::lock_guard<std::mutex> lock(userMutex_);
+        designer_.conform(userIr_, userRate_, ir_, weightFromHz_);
+    } else {
+        designer_.designDry(spec, mic);
+    }
     for (int c = 0; c < channels_; ++c) {
-        if (user) {
-            const std::lock_guard<std::mutex> lock(userMutex_);
-            designer_.conform(userIr_, userRate_, ir_, weightFromHz_);
-        } else {
-            designer_.design(spec, mic, c, ir_);
-        }
+        if (!user) designer_.addRoom(mic, c, ir_);
         conv_[0].computeKernel(ir_.data(), static_cast<int>(ir_.size()), set[static_cast<size_t>(c)]);
     }
     designed_ = want;

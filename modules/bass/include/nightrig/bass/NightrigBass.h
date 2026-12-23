@@ -40,8 +40,9 @@ public:
     double tailSeconds() const noexcept override;
     bool updateNonRealtime() override;
 
-    void setUserIr(std::vector<float> samples, double sampleRate) override { cab_.setUserIr(std::move(samples), sampleRate); }
+    bool setUserIr(std::vector<float> samples, double sampleRate) override { return cab_.setUserIr(std::move(samples), sampleRate); }
     int userCabChoice() const noexcept override { return kCabUser; }
+    double updateIntervalSeconds() const noexcept override { return 0.1; } // as in Nightrig Amp
     bool hasUserIr() const { return cab_.hasUserIr(); }
     /** The cabinet in use after resolving "Matched"; meaningless with a user IR. */
     int resolvedCab() const noexcept;

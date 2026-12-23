@@ -10,9 +10,13 @@
 #include "nightrig/drumfx/NightrigDrumFx.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/keysfx/NightrigKeysFx.h"
+#include "nightrig/modules/Registry.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <atomic>
+#include <cstring>
 #include <functional>
+#include <tuple>
 
 using namespace nightrig;
 using juce_wrapper::NightrigProcessor;
@@ -272,6 +276,122 @@ TEST("wrapper: a mono track gets a stereo room") {
     }
     p.releaseResources();
     CHECK(left > 1.0); CHECK(side > 0.01 * left);
+}
+
+static juce::File writeWav(const char* name, const juce::AudioBuffer<float>& b, double rate = 48000.0) {
+    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(name);
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    auto stream = f.createOutputStream();
+    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(stream.get(), rate, static_cast<unsigned int>(b.getNumChannels()), 24, {}, 0));
+    CHECK(w != nullptr);
+    if (w) { stream.release(); w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples()); }
+    return f;
+}
+
+TEST("wrapper: IR files with a silent side, silence or a damaged header (NR2-05)") {
+    juce::AudioBuffer<float> b(2, 2000); b.clear();
+    const auto silent = writeWav("nightrig-test-silent.wav", b);
+    const auto many = writeWav("nightrig-test-many.wav", juce::AudioBuffer<float>(12, 64));
+    for (int i = 0; i < 2000; ++i) b.setSample(1, i, 0.5f * std::exp(-static_cast<float>(i) / 60.0f));
+    const auto right = writeWav("nightrig-test-right.wav", b);
+    const auto damaged = right.getSiblingFile("nightrig-test-damaged.wav");
+    for (const char* id : { "nightrig.amp", "nightrig.bass" }) {
+        NightrigProcessor p(id);
+        CHECK(p.loadIrUndoable(right));
+        p.prepareToPlay(48000.0, 512);
+        juce::MidiBuffer midi; float level = 0.0f;
+        for (int block = 0; block < 20; ++block) {
+            juce::AudioBuffer<float> a(2, 512);
+            for (int i = 0; i < 512; ++i) for (int c = 0; c < 2; ++c) a.setSample(c, i, 0.1f * static_cast<float>(std::sin(kTwoPi * 330.0 * (block * 512 + i) / 48000.0)));
+            p.processBlock(a, midi); level = a.getMagnitude(0, 0, 512);
+        }
+        CHECK(level > 0.01f);
+        CHECK(!p.loadIrUndoable(silent)); CHECK(p.irLoaded()); CHECK(p.irFile() == right);
+        CHECK(!p.loadIrUndoable(many));
+        juce::MemoryBlock bytes; CHECK(right.loadFileAsData(bytes));
+        const auto fmt = [&] { for (size_t i = 0; i + 4 < bytes.getSize(); ++i) if (std::memcmp(static_cast<const char*>(bytes.getData()) + i, "fmt ", 4) == 0) return i + 8; return size_t(0); }();
+        REQUIRE(fmt > 0);
+        for (auto [offset, value, size] : { std::tuple{ size_t(2), 0xFFFFFFFFu, size_t(2) }, { size_t(4), 0x7FFFFFFFu, size_t(4) }, { size_t(4), 0u, size_t(4) } }) {
+            auto copy = bytes; std::memcpy(static_cast<char*>(copy.getData()) + fmt + offset, &value, size);
+            CHECK(damaged.replaceWithData(copy.getData(), copy.getSize()));
+            CHECK(!p.loadIrUndoable(damaged)); CHECK(p.irFile() == right);
+        }
+        p.releaseResources();
+    }
+    for (const auto& f : { silent, many, right, damaged }) f.deleteFile();
+}
+
+TEST("wrapper: remembered keyboards, drums and bass heads survive closing the editor and the project (NR2-10)") {
+    struct Case { const char *id, *type, *knob; juce::String first, second; };
+    for (const auto& c : { Case{ "nightrig.keysfx", "keys.type", "voice.body", keysfx::keyboards()[0].name, keysfx::keyboards()[4].name },
+                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name },
+                           Case{ "nightrig.bass", "amp.head", "amp.gain", "Ampeg SVT", "Hartke HA3500" } }) {
+        NightrigProcessor p(c.id);
+        gesture(p, c.knob, 8.25f);
+        { std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor()); clickTitle(*ed, c.second); }
+        CHECK(std::fabs(value(p, c.knob) - 8.25f) > 0.1f);
+        gesture(p, c.knob, 1.5f);
+        CHECK(p.saveStateText().find("memory.") == std::string::npos); // presets carry one sound only
+        juce::MemoryBlock project; p.getStateInformation(project);
+        { std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor()); clickTitle(*ed, c.first); }
+        CHECK_NEAR(value(p, c.knob), 8.25, 1e-3);
+
+        NightrigProcessor q(c.id); q.setStateInformation(project.getData(), static_cast<int>(project.getSize()));
+        CHECK_NEAR(value(q, c.knob), 1.5, 1e-3);
+        std::unique_ptr<juce::AudioProcessorEditor> ed(q.createEditor());
+        clickTitle(*ed, c.first); CHECK_NEAR(value(q, c.knob), 8.25, 1e-3);
+        clickTitle(*ed, c.second); CHECK_NEAR(value(q, c.knob), 1.5, 1e-3);
+        NightrigProcessor fresh(c.id); juce::MemoryBlock empty; fresh.getStateInformation(empty);
+        q.setStateInformation(empty.getData(), static_cast<int>(empty.getSize())); // another project: nothing left over
+        clickTitle(*ed, c.second); CHECK(std::fabs(value(q, c.knob) - 1.5f) > 0.1f);
+        // Automation of the type changes the voice only, not the other settings.
+        gesture(q, c.knob, 7.75f); auto* type = q.parameterFor(c.type); type->setValueNotifyingHost(type->convertTo0to1(1.0f));
+        CHECK_NEAR(value(q, c.knob), 7.75, 1e-3);
+    }
+}
+
+/** Stands in for a module whose background work is slow. */
+struct SlowModule : Module {
+    ParameterStore store{ std::vector<ParamSpec>{ ParamSpec::boolean("bypass", 4, "Bypass", false) } };
+    std::atomic<int> updates{ 0 }, overlaps{ 0 };
+    std::atomic<bool> updating{ false }, preparing{ false };
+    int workMs = 0; double interval = 0.0;
+    std::string moduleId() const override { return "test.slow"; }
+    std::string displayName() const override { return "Slow"; }
+    int stateVersion() const override { return 1; }
+    ParameterStore& params() noexcept override { return store; }
+    void prepare(double, int, int) override { preparing = true; if (updating) ++overlaps; juce::Thread::sleep(5); if (updating) ++overlaps; preparing = false; }
+    void reset() noexcept override {}
+    void process(ProcessContext&) noexcept override {}
+    int latencySamples() const noexcept override { return 0; }
+    double tailSeconds() const noexcept override { return 0.0; }
+    double updateIntervalSeconds() const noexcept override { return interval; }
+    bool updateNonRealtime() override {
+        updating = true; if (preparing) ++overlaps;
+        juce::Thread::sleep(workMs);
+        if (preparing) ++overlaps;
+        updating = false; ++updates; return true;
+    }
+};
+
+TEST("wrapper: prepare and closing wait for slow background work (NR2-06)") {
+    auto module = std::make_unique<SlowModule>(); auto* m = module.get(); m->workMs = 2600; // longer than the old limit of 2 s
+    NightrigProcessor p(std::move(module));
+    p.prepareToPlay(48000.0, 256);
+    while (!m->updating) juce::Thread::sleep(1);
+    p.prepareToPlay(96000.0, 256);
+    CHECK(m->updates >= 1); CHECK(m->overlaps == 0);
+    m->workMs = 1;
+}
+
+TEST("wrapper: background work is limited to the rate the module asks for (NR2-07)") {
+    auto module = std::make_unique<SlowModule>(); auto* m = module.get(); m->interval = 0.1;
+    NightrigProcessor p(std::move(module));
+    p.prepareToPlay(48000.0, 256);
+    juce::Thread::sleep(1000);
+    CHECK_MSG(m->updates >= 4 && m->updates <= 11, std::to_string(m->updates));
+    CHECK(createModule("nightrig.amp")->updateIntervalSeconds() >= 0.1);
 }
 
 int main() {

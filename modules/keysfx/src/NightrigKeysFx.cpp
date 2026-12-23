@@ -84,7 +84,7 @@ std::vector<ParamSpec> NightrigKeysFx::makeSpecs() {
 }
 
 NightrigKeysFx::NightrigKeysFx() : params_(makeSpecs()),
-    drive_{ pedals::DrivePedal(keyDriveModels().data(), kNumKeyDrives), pedals::DrivePedal(keyDriveModels().data(), kNumKeyDrives) } {
+    drive_(keyDriveModels().data(), kNumKeyDrives) {
     auto at = [this](const char* id) { return params_.indexOf(id); };
     idx_.keyboard = at("keys.type"); idx_.inGain = at("in.gain"); idx_.outGain = at("out.gain");
     idx_.quality = at("quality"); idx_.bypass = at("bypass"); idx_.delta = at("delta"); idx_.match = at("match");
@@ -108,44 +108,31 @@ double NightrigKeysFx::tailSeconds() const noexcept {
     double tail = 0.05;
     const auto& k = keyboards()[static_cast<size_t>(params_.getInt(idx_.keyboard))];
     if (k.stringGain > 0.0 && params_.get(idx_.voice[3]) > 0.0f) tail += k.stringSeconds;
-    if (params_.getBool(idx_.layerOn)) tail += pedals::NoteLayer::releaseSeconds(params_.get(idx_.layerRelease) * 0.1);
+    if (params_.getBool(idx_.layerOn)) tail += pedals::NoteLayer::kHoldSeconds + pedals::NoteLayer::releaseSeconds(params_.get(idx_.layerRelease) * 0.1);
     if (params_.getBool(idx_.chopOn)) // the slice before, at the slowest tempo
         tail += 2.0 * kSliceBeats[params_.getInt(idx_.chopRate)] * 60.0 / pedals::Chopper::kMinBpm;
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += params_.get(idx_.delayTime) * 0.001 * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(params_.get(idx_.delayTime) * 0.001, params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
+}
+
+pedals::DriveSection::Settings NightrigKeysFx::driveSettings() const noexcept {
+    return { params_.getInt(idx_.driveType), params_.get(idx_.driveGain), params_.get(idx_.driveTone), params_.get(idx_.driveLevel), 1.0 };
 }
 
 void NightrigKeysFx::prepare(double sampleRate, int maxBlockSize, int numChannels) {
     sr_ = sampleRate;
     maxBlock_ = std::max(1, maxBlockSize);
     channels_ = std::clamp(numChannels, 1, 2);
-    latency_ = 0;
-    for (auto q : { QualityMode::Eco, QualityMode::Normal, QualityMode::Ultra })
-        latency_ = std::max(latency_, Oversampler::latencyForFactor(oversamplingFactor(q, sr_)));
     for (auto* s : { &inGain_, &outGain_ }) s->prepare(sr_, 0.030);
-    driveMix_.prepare(sr_, 0.015);
     voice_.prepare(sr_);
     for (auto& c : comp_) c.prepare(sr_);
     for (auto& w : wah_) w.prepare(sr_);
-    for (auto& o : over_) o.prepare(kChunk);
-    for (auto* set : { &direct_, &align_ }) for (auto& l : *set) l.prepare(latency_ + 4);
+    drive_.prepare(sr_); key_.prepare(sr_);
     layer_.prepare(sr_); lofi_.prepare(sr_); chop_.prepare(sr_);
     mod_.prepare(sr_); rotary_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
-    output_.prepare(sr_, maxBlock_, channels_, latency_);
+    output_.prepare(sr_, maxBlock_, channels_, latencySamples());
     reset();
-}
-
-void NightrigKeysFx::startDrive() noexcept {
-    factor_ = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
-    for (auto& o : over_) o.setFactor(factor_);
-    for (auto& d : drive_) { d.setSampleRate(sr_ * factor_); d.reset(true, params_.getInt(idx_.driveType)); }
-    for (auto& l : align_) l.clear();
-    driveWarmUp_ = latency_ + static_cast<int>(0.005 * sr_);
-    driveRunning_ = true;
 }
 
 void NightrigKeysFx::reset() noexcept {
@@ -154,11 +141,8 @@ void NightrigKeysFx::reset() noexcept {
     voice_.reset();
     for (auto& c : comp_) c.reset(params_.getBool(idx_.compOn));
     for (auto& w : wah_) w.reset(params_.getBool(idx_.wahOn));
-    for (auto& l : direct_) l.clear();
-    startDrive();
-    driveRunning_ = params_.getBool(idx_.driveOn);
-    driveWarmUp_ = 0;
-    driveMix_.setImmediate(driveRunning_ ? 1.0f : 0.0f);
+    drive_.reset(params_.getBool(idx_.driveOn), static_cast<QualityMode>(params_.getInt(idx_.quality)), driveSettings());
+    key_.reset();
     layer_.reset(params_.getBool(idx_.layerOn), params_.getInt(idx_.layerType));
     lofi_.reset(params_.getBool(idx_.lofiOn));
     chop_.reset(params_.getBool(idx_.chopOn), params_.getInt(idx_.chopType));
@@ -168,44 +152,7 @@ void NightrigKeysFx::reset() noexcept {
     reverb_.reset(params_.getBool(idx_.reverbOn), params_.getInt(idx_.reverbType));
     output_.reset();
     output_.snapTo(params_.getBool(idx_.bypass), params_.getBool(idx_.delta));
-    output_.setLatency(latency_);
-}
-
-// A quality change fades to the direct sound, rebuilds the oversampler and fades back in.
-void NightrigKeysFx::processDrive(double* const* x, int nch, int n) noexcept {
-    const bool on = params_.getBool(idx_.driveOn);
-    const bool current = factor_ == oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
-    if (!driveMix_.isSmoothing() && driveMix_.current() <= 0.0f) {
-        if (!on) driveRunning_ = false;
-        else if (!driveRunning_ || !current) startDrive();
-    }
-    driveWarmUp_ = std::max(0, driveWarmUp_ - n);
-    driveMix_.setTarget(on && current && driveWarmUp_ == 0 ? 1.0f : 0.0f);
-
-    constexpr double kVolts = 1.5; // full scale at the input of the circuit
-    std::array<std::array<double, kChunk>, 2> wet{};
-    if (driveRunning_) {
-        const int extra = latency_ - over_[0].latencySamples();
-        for (int c = 0; c < nch; ++c) {
-            const auto k = static_cast<size_t>(c);
-            double* v = over_[k].upsample(x[c], n);
-            const int m = n * factor_;
-            for (int i = 0; i < m; ++i) v[i] *= kVolts;
-            drive_[k].process(v, m, true, params_.getInt(idx_.driveType), params_.get(idx_.driveGain), params_.get(idx_.driveTone), params_.get(idx_.driveLevel));
-            for (int i = 0; i < m; ++i) v[i] /= kVolts;
-            over_[k].downsample(wet[k].data(), n);
-            for (int i = 0; i < n; ++i) { align_[k].push(static_cast<float>(wet[k][static_cast<size_t>(i)])); wet[k][static_cast<size_t>(i)] = align_[k].at(extra); }
-        }
-    }
-    for (int i = 0; i < n; ++i) {
-        const double t = driveMix_.next(), mix = t * t * (3.0 - 2.0 * t);
-        for (int c = 0; c < nch; ++c) {
-            const auto k = static_cast<size_t>(c);
-            direct_[k].push(static_cast<float>(x[c][i]));
-            const double dry = direct_[k].at(latency_);
-            x[c][i] = dry + mix * (wet[k][static_cast<size_t>(i)] - dry);
-        }
-    }
+    output_.setLatency(latencySamples());
 }
 
 void NightrigKeysFx::process(ProcessContext& ctx) noexcept {
@@ -219,8 +166,8 @@ void NightrigKeysFx::process(ProcessContext& ctx) noexcept {
         output_.captureDry(ch, nch, n);
         for (int start = 0; start < n; start += kChunk) {
             float* part[2] = { ch[0] + start, nch > 1 ? ch[1] + start : nullptr };
-            // The host hears this chunk latency_ samples earlier than it is made.
-            beat_ = { ctx.bpm, ctx.beat + (done + start - latency_) * ctx.bpm / (60.0 * sr_), ctx.playing && ctx.bpm > 0.0 };
+            // The host hears this chunk latencySamples() earlier than it is made.
+            beat_ = pedals::beatAt(ctx, done + start - latencySamples(), sr_);
             processChunk(part, nch, std::min(kChunk, n - start));
         }
         output_.finish(ch, nch, n, params_.getBool(idx_.bypass), params_.getBool(idx_.delta), params_.getBool(idx_.match));
@@ -245,7 +192,7 @@ void NightrigKeysFx::processChunk(float* const* ch, int nch, int n) noexcept {
     voice_.process(x, nch, n, params_.getInt(idx_.keyboard), { p(idx_.voice[0]), p(idx_.voice[1]), p(idx_.voice[2]), p(idx_.voice[3]), p(idx_.voice[4]) });
 
     std::array<double, kChunk> notes; // the layer hears the instrument itself, not the effects
-    for (int i = 0; i < n; ++i) notes[static_cast<size_t>(i)] = nch > 1 ? 0.5 * (x[0][i] + x[1][i]) : x[0][i];
+    for (int i = 0; i < n; ++i) notes[static_cast<size_t>(i)] = nch > 1 ? key_.process(x[0][i], x[1][i]) : x[0][i];
 
     // Both sides follow the louder one, so the stereo picture stays put.
     const auto listen = [&] { for (int i = 0; i < n; ++i) key[static_cast<size_t>(i)] = nch > 1 ? std::max(std::fabs(x[0][i]), std::fabs(x[1][i])) : x[0][i]; };
@@ -253,7 +200,7 @@ void NightrigKeysFx::processChunk(float* const* ch, int nch, int n) noexcept {
     for (int c = 0; c < nch; ++c) comp_[static_cast<size_t>(c)].process(x[c], n, on(idx_.compOn), p(idx_.compSustain), p(idx_.compLevel), key.data());
     listen();
     for (int c = 0; c < nch; ++c) wah_[static_cast<size_t>(c)].process(x[c], n, on(idx_.wahOn), params_.getInt(idx_.wahMode) == 1, p(idx_.wahPosition), p(idx_.wahSense), key.data());
-    processDrive(x, nch, n);
+    drive_.process(x, nch, n, on(idx_.driveOn), static_cast<QualityMode>(params_.getInt(idx_.quality)), driveSettings());
     for (int c = 0; c < nch; ++c) for (int i = 0; i < n; ++i) ch[c][i] = sanitize(static_cast<float>(x[c][i]));
 
     layer_.process(notes.data(), ch, nch, n, on(idx_.layerOn), params_.getInt(idx_.layerType), p(idx_.layerSwell) * 0.1, p(idx_.layerRelease) * 0.1,
