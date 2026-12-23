@@ -72,7 +72,7 @@ private:
         std::array<int, kNumKnobs> knobs;
     };
     void processChunk(float* const* ch, int nch, int n) noexcept;
-    void updateSelection(int n) noexcept; // n: samples in this control step
+    void updateSelection() noexcept; // n: samples in this control step
     DriveSettings driveSettings() const noexcept;
     void processSpace(float* const* ch, int nch, int n) noexcept;
     void consumeKernels() noexcept;
