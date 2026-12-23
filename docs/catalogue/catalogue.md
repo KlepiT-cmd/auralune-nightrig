@@ -49,6 +49,14 @@ Bluesbreak), distortion, fuzzes (Silicon, Germanium, Octave), EQ,
 wah (auto/MIDI/expression), volume, chorus/flanger/phaser, tremolo, delay, reverb, looper,
 octave/pitch, synth pedal. Dual-amp stereo rigs, scenes, MIDI learn, spillover.
 
+## Nightrig Keys FX (owner request 2026-12-22)
+
+Module id `nightrig.keysfx`; working name, not yet confirmed by the owner. Effects for keyboard tracks, not a playable
+instrument (that is Nightrig Keys below). Keyboards: Grand Piano, Upright Piano, Tine Electric Piano, Reed Electric Piano,
+Tonewheel Organ, Funk Clav, Synth & Pads, Hybrid Rock Piano. Drives: Tube Warmth, Electric Bark, Organ Overdrive, Grit. Rotary speaker, stereo
+tremolo, scanner vibrato, a string/synth layer that follows the playing, lo-fi and tempo-locked chop (pulse, reverse, stutter,
+scratch), plus the shared compressor, wah, modulation, delay and reverb. See `docs/dsp/nightrig-keysfx.md`.
+
 ## Nightrig Drums (§4.3)
 Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
 **Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** (generic stand-ins for the

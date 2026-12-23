@@ -12,12 +12,6 @@ static constexpr const char* kKnobNames[kNumKnobs] = { "Gain", "Gain 2", "Bass",
 
 const char* NightrigAmp::knobId(int knob) noexcept { return kKnobIds[knob]; }
 
-int oversamplingFactor(QualityMode q, double sampleRate) noexcept {
-    int f = q == QualityMode::Eco ? 4 : q == QualityMode::Ultra ? 16 : 8;
-    for (double r = sampleRate; r > 50000.0 && f > 2; r *= 0.5) f /= 2;
-    return f;
-}
-
 // IDs and numeric IDs are STABLE FOREVER (CLAUDE.md §6). New heads and
 // cabinets are appended to the choice lists; "User IR" keeps its own index.
 std::vector<ParamSpec> NightrigAmp::makeSpecs() {

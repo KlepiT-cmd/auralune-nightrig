@@ -25,18 +25,18 @@ void Compressor::reset(bool on) noexcept {
     snap_ = true;
 }
 
-void Compressor::process(double* x, int n, bool on, double sustain, double level) noexcept {
+void Compressor::process(double* x, int n, bool on, double sustain, double level, const double* key) noexcept {
     mix_.setTarget(on ? 1.0f : 0.0f);
     level_.setTarget(static_cast<float>(dbToGain((level - 5.0) * 3.0)));
     sustain_.setTarget(static_cast<float>(sustain));
     if (snap_) { level_.setImmediate(level_.target()); sustain_.setImmediate(sustain_.target()); snap_ = false; }
     if (!on && !mix_.isSmoothing()) { // keep listening, so switching on starts at the right gain
-        for (int i = 0; i < n; ++i) { const double a = std::fabs(x[i]); env_ += (a > env_ ? attack_ : release_) * (a - env_); }
+        for (int i = 0; i < n; ++i) { const double a = std::fabs(key != nullptr ? key[i] : x[i]); env_ += (a > env_ ? attack_ : release_) * (a - env_); }
         return;
     }
     constexpr double kSlope = 1.0 - 1.0 / 5.0, kKnee = 10.0; // 5:1
     for (int i = 0; i < n; ++i) {
-        const double a = std::fabs(x[i]);
+        const double a = std::fabs(key != nullptr ? key[i] : x[i]);
         env_ += (a > env_ ? attack_ : release_) * (a - env_);
         const double threshold = -22.0 - 2.8 * sustain_.next();
         const double over = 20.0 * std::log10(env_ + 1e-7) - threshold;
@@ -63,13 +63,13 @@ void Wah::reset(bool on) noexcept {
     env_ = pos_ = s1_ = s2_ = 0.0;
 }
 
-void Wah::process(double* x, int n, bool on, bool manual, double position, double sensitivity) noexcept {
+void Wah::process(double* x, int n, bool on, bool manual, double position, double sensitivity, const double* key) noexcept {
     mix_.setTarget(on ? 1.0f : 0.0f);
     if (!on && !mix_.isSmoothing()) { env_ = s1_ = s2_ = 0.0; return; }
     const double k = 1.0 / 4.5; // 1/Q
     const double sense = 0.8 * std::pow(10.0, sensitivity * 0.13);
     for (int i = 0; i < n; ++i) {
-        const double a = std::fabs(x[i]);
+        const double a = std::fabs(key != nullptr ? key[i] : x[i]);
         env_ += (a > env_ ? attack_ : release_) * (a - env_);
         const double target = manual ? position * 0.1 : std::min(1.0, position * 0.06 + sense * env_);
         pos_ += glide_ * (target - pos_);
@@ -116,8 +116,8 @@ void DrivePedal::clear() noexcept {
 }
 
 void DrivePedal::select(int type) noexcept {
-    type_ = std::clamp(type, 0, kNumDrives - 1);
-    const auto& m = driveModels()[static_cast<size_t>(type_)];
+    type_ = std::clamp(type, 0, count_ - 1);
+    const auto& m = models_[type_];
     inputLow_.set(m.inputLow, fs_);
     bass_.set(m.bass, fs_);
     couple_.set(30.0, fs_);
@@ -133,14 +133,15 @@ void DrivePedal::process(double* x, int n, bool on, int type, double drive, doub
         if (!on) return;
         select(type);
     }
-    const auto& m = driveModels()[static_cast<size_t>(type_)];
+    const auto& m = models_[type_];
     const double target = on && type == type_ ? 1.0 : 0.0;
     amountKnob_.setTarget(static_cast<float>(drive));
     toneKnob_.setTarget(static_cast<float>(tone));
     levelKnob_.setTarget(static_cast<float>(level));
     if (snap_) for (auto* s : { &amountKnob_, &toneKnob_, &levelKnob_ }) s->setImmediate(s->target());
-    const double wantGain = dbToGain(m.gainMinDb + (m.gainMaxDb - m.gainMinDb) * amountKnob_.skip(n) * 0.1);
-    const double wantLevel = dbToGain(m.trimDb) * (std::pow(81.0, levelKnob_.skip(n) * 0.1) - 1.0) / 8.0; // audio taper, 5 = 1
+    const double amount = amountKnob_.skip(n) * 0.1, range = m.gainMaxDb - m.gainMinDb;
+    const double wantGain = dbToGain(m.gainMinDb + range * amount);
+    const double wantLevel = dbToGain(m.trimDb - m.hold * range * (amount - 0.5)) * (std::pow(81.0, levelKnob_.skip(n) * 0.1) - 1.0) / 8.0; // audio taper, 5 = 1
     const double slewFrom = slew_.a, toneFrom = tone_.a;
     slew_.set(std::clamp(1.2e6 / wantGain, 2500.0, 20000.0), fs_); // gain-bandwidth of the stage
     tone_.set(m.toneDark * std::pow(m.toneBright / m.toneDark, toneKnob_.skip(n) * 0.1), fs_);
