@@ -357,6 +357,80 @@ TEST("keysfx: chop cuts, reverses, repeats and scratches on the beat of the host
     CHECK_NEAR(y[0][24000 + 3000], 0.5, 1e-6); CHECK_NEAR(y[0][24000 + 21000], 0.0, 1e-6);
 }
 
+TEST("keysfx: chop stays click-free and audible through jumps, loops and tempo changes") {
+    // Each case gives the host's tempo and position for a block; the signal is a held low tone.
+    enum Case { Steady, Jump, JumpBack, LoopInsideSlice, Faster, Slower, StepUp, StartLate, Slow, kCases };
+    std::map<double, double> steadyAt;
+    for (int type = 0; type < 4; ++type) for (int kase = 0; kase < kCases; ++kase) for (const auto& [fs, block] : std::initializer_list<std::pair<double, int>>{ { 48000.0, 64 }, { 48000.0, 512 }, { 96000.0, 512 } }) {
+        NightrigKeysFx m; neutral(m); setParam(m, "chop.on", 1); setParam(m, "chop.type", static_cast<float>(type)); setParam(m, "chop.rate", kase == LoopInsideSlice ? 0.0f : 2.0f);
+        m.prepare(fs, block, 2);
+        auto b = sine(2, 384000, 110, fs, 0.05f);
+        for (auto& c : b) for (size_t i = 0; i < 4800; ++i) c[i] *= static_cast<float>(i) / 4800.0f; // Reverse and Stutter replay the start too
+        double beat = kase == LoopInsideSlice ? 1.0 : 0.0; bool jumped = false;
+        for (int pos = 0; pos < 384000; pos += block) {
+            const double t = pos / fs;
+            double bpm = 120.0; bool playing = true;
+            if (kase == Faster) bpm = 100.0 + 5.0 * t;
+            if (kase == Slower) bpm = 140.0 - 5.0 * t;
+            if (kase == StepUp && t > 3.0) bpm = 150.0;
+            if (kase == Slow) bpm = 30.0;
+            if (kase == StartLate) playing = t > 3.03;
+            if ((kase == Jump || kase == JumpBack) && !jumped && t > 3.03) { jumped = true; beat += kase == Jump ? 4.2 : -5.8; }
+            if (kase == LoopInsideSlice && beat >= 2.0) beat -= 1.0;
+            float* p[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = std::min(block, 384000 - pos); ctx.bpm = bpm; ctx.beat = beat; ctx.playing = playing;
+            m.process(ctx);
+            if (playing) beat += block * bpm / (60.0 * fs);
+        }
+        double worst = 0.0; for (size_t i = 4800; i < b[0].size(); ++i) worst = std::max(worst, std::fabs(static_cast<double>(b[0][i]) - 2.0 * b[0][i - 1] + b[0][i - 2]));
+        const std::string name = "type " + std::to_string(type) + " case " + std::to_string(kase) + " block " + std::to_string(block) + " at " + std::to_string(static_cast<int>(fs));
+        if (kase == Steady) steadyAt[fs] = worst;
+        const double steady = steadyAt[fs];
+        CHECK_MSG(steady < 1e-3 && worst < 3.0 * steady, name + ": " + std::to_string(worst * 1e6) + "e-6 vs " + std::to_string(steady * 1e6) + "e-6");
+        CHECK_MSG(rms(b[0], 192000) > 0.005, name + " level " + std::to_string(rms(b[0], 192000)));
+    }
+}
+
+TEST("keysfx: chop recovers from a song position that is not a number") {
+    for (double bad : { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), 1e300 }) for (int type = 0; type < 4; ++type) {
+        NightrigKeysFx m; neutral(m); setParam(m, "chop.on", 1); setParam(m, "chop.type", static_cast<float>(type)); m.prepare(kFs, 512, 2);
+        auto b = sine(2, 96000, 110, kFs, 0.05f);
+        for (int pos = 0; pos + 512 <= 96000; pos += 512) {
+            float* p[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = 512; ctx.playing = true; ctx.bpm = 120.0;
+            ctx.beat = pos == 24064 ? bad : pos * 2.0 / kFs;
+            m.process(ctx);
+        }
+        CHECK_MSG(rms(b[0], 48000, 95000) > 0.01, "type " + std::to_string(type) + " level " + std::to_string(rms(b[0], 48000, 95000)));
+    }
+}
+
+TEST("keysfx: the layer sounds the same at any host block size and ends within the reported tail") {
+    for (int type = 0; type < static_cast<int>(LayerType::kCount); ++type) {
+        auto run = [&](int block) { NightrigKeysFx m; neutral(m); setParam(m, "layer.on", 1); setParam(m, "layer.type", static_cast<float>(type)); setParam(m, "layer.direct", 0); m.prepare(kFs, block, 2); auto b = chords(1.0); render(m, b, block); return b; };
+        const auto reference = run(32);
+        for (int block : { 100, 777, 1 }) { const auto d = minus(run(block), reference); CHECK_MSG(loudness(d) < loudness(reference) - 90.0, std::to_string(type) + " block " + std::to_string(block) + ": " + std::to_string(loudness(d) - loudness(reference))); }
+        for (float release : { 0.0f, 5.0f }) {
+            NightrigKeysFx m; neutral(m); setParam(m, "layer.on", 1); setParam(m, "layer.type", static_cast<float>(type)); setParam(m, "layer.release", release); m.prepare(kFs, 256, 2);
+            const size_t stop = 96000, end = stop + static_cast<size_t>(m.tailSeconds() * kFs);
+            Buffer b(2, std::vector<float>(end + 4800));
+            for (size_t i = 0; i < stop; ++i) for (int note : { 48, 55, 60, 64, 69 }) b[0][i] += static_cast<float>(0.06 * std::min(1.0, static_cast<double>(stop - i) / 480.0) * std::sin(kTwoPi * 440.0 * std::pow(2.0, (note - 69) / 12.0) * static_cast<double>(i) / kFs));
+            b[1] = b[0]; render(m, b, 256);
+            CHECK_MSG(rms(b[0], end) < 0.0011 * rms(b[0], 48000, 90000), std::to_string(type) + " release " + std::to_string(release) + ": " + std::to_string(db(rms(b[0], end) / rms(b[0], 48000, 90000))));
+        }
+    }
+}
+
+TEST("keysfx: changing the layer sound does not let the muted instrument through") {
+    NightrigKeysFx m; neutral(m); setParam(m, "layer.on", 1); setParam(m, "layer.level", 0); setParam(m, "layer.direct", 0); m.prepare(kFs, 256, 2);
+    auto b = chords(1.0);
+    for (int pos = 0; pos + 256 <= 48000; pos += 256) {
+        if (pos == 25600) setParam(m, "layer.type", 5);
+        float* p[2] = { b[0].data() + pos, b[1].data() + pos }; ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = 256; m.process(ctx);
+    }
+    CHECK(rms(b[0], 0, 47872) < 1e-6);
+}
+
 TEST("keysfx: chop follows the song position at any host block size") {
     auto run = [](int block) {
         NightrigKeysFx m; starter(m, 7); setParam(m, "chop.on", 1); setParam(m, "chop.type", 1); setParam(m, "chop.rate", 2); m.prepare(kFs, block, 2);
@@ -466,7 +540,7 @@ TEST("keysfx: the reported tail covers strings, repeats and reverb") {
     setParam(m, "reverb.on", 1); setParam(m, "reverb.decay", 4); CHECK_NEAR(m.tailSeconds(), idle + 4.0, 0.01);
     setParam(m, "delay.on", 1); CHECK(m.tailSeconds() > idle + 6.0);
     setParam(m, "delay.on", 0); setParam(m, "reverb.on", 0);
-    setParam(m, "layer.on", 1); setParam(m, "layer.release", 10); CHECK_NEAR(m.tailSeconds(), idle + 7.84, 0.01);
+    setParam(m, "layer.on", 1); setParam(m, "layer.release", 10); CHECK_NEAR(m.tailSeconds(), idle + 8.54, 0.01);
     setParam(m, "layer.on", 0); setParam(m, "chop.on", 1); setParam(m, "chop.rate", 0); CHECK_NEAR(m.tailSeconds(), idle + 6.0, 0.01);
 }
 
@@ -492,6 +566,11 @@ TEST("state: keys fx round trip, stored state and factory presets for every keyb
     std::stringstream text; text << f.rdbuf();
     NightrigKeysFx c; CHECK(c.loadState(text.str()).ok);
     CHECK(c.params().getInt(c.params().indexOf("keys.type")) == 4); CHECK(c.params().getInt(c.params().indexOf("rotary.speed")) == 2);
+    std::ifstream f2(std::string(NIGHTRIG_GOLDEN_DIR) + "/keysfx_state_v1_layer.nrstate"); REQUIRE(f2.good());
+    std::stringstream text2; text2 << f2.rdbuf();
+    CHECK(c.loadState(text2.str()).ok);
+    for (const auto& [id, v] : std::initializer_list<std::pair<const char*, float>>{ { "keys.type", 7 }, { "layer.on", 1 }, { "layer.type", 5 }, { "layer.release", 7.25f }, { "layer.direct", 3 },
+             { "lofi.on", 1 }, { "lofi.bits", 9 }, { "chop.on", 1 }, { "chop.type", 3 }, { "chop.rate", 4 }, { "chop.mix", 6.5f } }) CHECK_MSG(c.params().get(c.params().indexOf(id)) == v, id);
     std::array<int, kNumKeyboards> seen{};
     for (const auto& e : std::filesystem::directory_iterator(std::string(NIGHTRIG_PRESET_DIR) + "/keysfx")) {
         if (e.path().extension() != ".nrpreset") continue;

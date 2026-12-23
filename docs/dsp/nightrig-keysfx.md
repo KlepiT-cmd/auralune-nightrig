@@ -37,13 +37,15 @@ instrument; none was measured on a real one, and they have only been run on synt
   instrument before the compressor; a note counts when it stands out from its neighbours and is louder than the overtones of lower
   notes would explain. Up to 12 notes sound at once, each from two detuned band-limited oscillators. Sounds: Strings, High
   Strings (an octave up), Saw Synth, Chip (narrow pulse, an octave up), Dark Organ (sines, strong octave) and Bell (sines whose
-  upper partials sit 5 % of the pitch below the harmonics). Dry sets how much of the instrument stays; 0 leaves only the layer. Swell 4 ms–1 s, Release 0.28–7.8 s to −60 dB.
+  upper partials sit 5 % of the pitch below the harmonics). Dry sets how much of the instrument stays; 0 leaves only the layer. Swell 4 ms–1 s, Release 0.28–7.8 s to −60 dB,
+  after up to 0.7 s in which the note is still being recognised.
   Level 5 sits about 5 dB below the instrument.
 - **Lo-Fi:** 2–16 bits and 1–48 kHz sample rate without filtering; the folded tones are the effect.
 - **Chop:** cuts the sound into slices of 1/2 to 1/32 note. Pulse opens on the beat and closes halfway; Reverse plays the slice
   before backwards; Stutter repeats the start of the slice; Scratch pulls the sound back and lets it catch up. It follows the
-  song position of the host. Without a tempo (standalone, native module) it runs at 120 bpm from the first sample; below 40 bpm it
-  runs at 40.
+  song position of the host between 40 and 400 bpm. Tempo ramps are followed gradually; after a jump of more than 10 ms, a loop or
+  pressing Play, the old and the new slice crossfade over 5 ms. Without a tempo (standalone, native module) it runs at 120 bpm from
+  the first sample; outside 40–400 bpm it runs freely at the nearer limit and leaves the song's grid.
 
 The rotary speed is a parameter to automate or map in the host, not a MIDI input. The delay time is not synced to the tempo yet.
 
