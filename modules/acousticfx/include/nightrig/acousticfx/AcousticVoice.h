@@ -4,7 +4,6 @@
 #include "nightrig/core/Smoother.h"
 #include "nightrig/pedals/FrontPedals.h"
 #include <array>
-#include <utility>
 #include <vector>
 
 namespace nightrig::acousticfx {
@@ -14,6 +13,8 @@ constexpr int kNumAcousticDrives = 4;
 
 enum class Family : int { Plucked = 0, Bowed, Brass, Woodwind, Folk, kCount };
 
+struct Setting { const char* id; float value; };
+
 /** One instrument as data. */
 struct InstrumentModel {
     const char* name;                    // generic
@@ -21,7 +22,7 @@ struct InstrumentModel {
     Family family;
     double warmHz, presenceHz, airHz;    // where the voice knobs work on this instrument
     double tameHz;                       // squeaks, bow and breath noise live above this
-    std::vector<std::pair<const char*, float>> starter; // settings that differ from "everything off"
+    std::vector<Setting> starter; // settings that differ from "everything off"
 };
 const std::array<InstrumentModel, kNumInstruments>& instruments() noexcept;
 /** Microphones and small amplifiers; run by pedals::DrivePedal. */

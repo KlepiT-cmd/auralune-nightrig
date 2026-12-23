@@ -16,7 +16,7 @@ using namespace nightrig::acousticfx;
 static constexpr double kFs = 48000.0;
 static const char* const kSwitches[] = { "comp.on", "swell.on", "body.on", "mute.on", "drive.on", "harmony.on", "strings.on", "ensemble.on", "mod.on", "delay.on", "reverb.on" };
 
-using Settings = std::vector<std::pair<const char*, float>>;
+using Settings = std::vector<Setting>;
 static void neutral(NightrigAcousticFx& m) {
     for (const char* s : kSwitches) setParam(m, s, 0);
     for (const char* k : { "voice.warmth", "voice.presence", "voice.air", "voice.attack", "voice.width" }) setParam(m, k, 5.0f);
@@ -369,7 +369,7 @@ TEST("acousticfx: the reported tail covers what still sounds") {
         m.prepare(kFs, 256, 2); render(m, b, 256);
         const auto end = 24000 + static_cast<size_t>(kFs * tail);
         const double left = db(rms(b[0], end, end + 4800) / rms(b[0], 12000, 24000));
-        CHECK_MSG(left < -50.0, std::string(s.empty() ? "idle" : s[0].first) + ": " + std::to_string(left) + " dB");
+        CHECK_MSG(left < -50.0, std::string(s.empty() ? "idle" : s[0].id) + ": " + std::to_string(left) + " dB");
     }
 }
 
