@@ -23,7 +23,7 @@ static int benchAmp(bool pedals) {
             auto m = createModule("nightrig.amp");
             auto& p = m->params();
             p.set(p.indexOf("amp.head"), static_cast<float>(h)); p.set(p.indexOf("amp.mode"), 2); p.set(p.indexOf("quality"), static_cast<float>(q));
-            if (pedals) for (const char* s : { "comp.on", "wah.on", "drive.on", "mod.on", "delay.on", "reverb.on", "layer.on", "lofi.on", "chop.on" }) p.set(p.indexOf(s), 1);
+            if (pedals) for (const char* s : { "comp.on", "wah.on", "drive.on", "mod.on", "delay.on", "reverb.on" }) p.set(p.indexOf(s), 1);
             m->prepare(sr, block, 2);
             std::vector<float> l(static_cast<size_t>(block)), r(l);
             float* ch[2] = { l.data(), r.data() };

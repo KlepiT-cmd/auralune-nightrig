@@ -2,7 +2,6 @@
 #include "EditorParts.h"
 #include "nightrig/drumfx/NightrigDrumFx.h"
 #include <array>
-#include <map>
 
 namespace nightrig::juce_wrapper {
 
@@ -74,8 +73,6 @@ private:
     juce::ToggleButton contrast_;
     juce::Label latency_, activity_;     // activity: what gate and compressor are doing
 
-    /** Each drum keeps its own settings while the editor is open. */
-    std::map<int, std::vector<std::pair<std::string, float>>> memory_;
     int shown_ = -1, hits_ = 0;
     float glow_ = 0.0f, flash_ = 0.0f;   // input level and layer hits
 };

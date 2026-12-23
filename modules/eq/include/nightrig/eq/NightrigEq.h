@@ -54,6 +54,7 @@ public:
     double tailSeconds() const noexcept override;
     bool supportsSidechain() const noexcept override { return true; }
     bool updateNonRealtime() override;
+    double updateIntervalSeconds() const noexcept override { return 0.04; }
 
     /** UI helpers (message thread). */
     double responseDb(double freqHz, int channel) const;     // static curve, channel 0 = stereo/mid, 1 = side
@@ -91,6 +92,10 @@ private:
     BandDesign designBand(int b, float freq, float gainDb, float q, FilterType type, int slope) const noexcept;
     BandDesign designBandFromParams(int b) const noexcept;
     void consumeKernelAndSwitch() noexcept;
+    void installKernel(int set, bool crossfade) noexcept;
+    void startLengthTransition(int set) noexcept;
+    void abortLengthTransition() noexcept;
+    void finishLengthTransition() noexcept;
     void designKernel(int channel, int length, KernelSpectra& slot);
 
     ParameterStore params_;
@@ -105,11 +110,23 @@ private:
     std::vector<float> scratch_, detect_;
     std::array<std::atomic<float>, kNumBands> uiDynDb_{};
 
-    // Linear-phase engine: 3 kernel sets (active / fading / free) x channels.
-    std::array<PartitionedConvolver, kMaxChannels> conv_;
-    std::array<std::array<KernelSpectra, kMaxChannels>, 3> slots_;
-    std::atomic<int> pendingSet_{-1}, activeSet_{-1}, prevSet_{-1};
-    uint32_t designedCounter_ = 0xffffffffu;
+    // Linear-phase engine: 2 convolver banks (active / warming for a quality
+    // change) and 4 kernel sets (active / fading / warming / free) x channels.
+    std::array<std::array<PartitionedConvolver, kMaxChannels>, 2> convs_;
+    int cur_ = 0; // active convolver bank (audio thread only)
+    PartitionedConvolver& conv(int c) noexcept { return convs_[static_cast<size_t>(cur_)][static_cast<size_t>(c)]; }
+    std::array<std::array<KernelSpectra, kMaxChannels>, 4> slots_;
+    std::atomic<int> pendingSet_{-1}, activeSet_{-1}, prevSet_{-1}, warmSet_{-1};
+
+    // Quality change in linear phase (NR-01): the new kernel warms up in the
+    // spare bank until its output is valid, then wet and dry crossfade from
+    // the old latency to the new one. Audio thread only.
+    enum class LengthXfade { Idle, Warming, Fading };
+    LengthXfade xstate_ = LengthXfade::Idle;
+    int warmLen_ = 0, warmed_ = 0, xfadePos_ = 0, xfadeLen_ = 480;
+    std::array<std::vector<float>, kMaxChannels> xbuf_;
+    static constexpr uint32_t kNothingDesigned = 0xffffffffu;
+    std::atomic<uint32_t> designedCounter_{ kNothingDesigned }; // reset() on another thread can ask for a new design
     std::array<FFT, 3> designFft_;
     std::vector<std::complex<float>> designBuf_;
     std::vector<float> designKernel_;

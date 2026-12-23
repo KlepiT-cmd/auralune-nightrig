@@ -144,17 +144,7 @@ int KeysEditor::currentKeyboard() const { return juce::jlimit(0, keysfx::kNumKey
 void KeysEditor::selectKeyboard(int keyboard) {
     const int from = currentKeyboard();
     if (keyboard == from) return;
-    auto& leaving = memory_[from];
-    leaving = keysfx::NightrigKeysFx::starterSettings(from);
-    for (auto& [id, v] : leaving) v = valueOf(id);
-    if (memory_.find(keyboard) == memory_.end()) memory_[keyboard] = keysfx::NightrigKeysFx::starterSettings(keyboard);
-    proc_.undoManager().beginNewTransaction(); // everything below undoes as one step
-    for (const auto& [id, v] : memory_[keyboard]) {
-        auto* q = proc_.parameterFor(id);
-        q->beginChangeGesture();
-        q->setValueNotifyingHost(q->convertTo0to1(v));
-        q->endChangeGesture();
-    }
+    proc_.switchType(from, keysfx::NightrigKeysFx::starterSettings(from), keyboard, keysfx::NightrigKeysFx::starterSettings(keyboard));
     showKeyboard(keyboard);
 }
 

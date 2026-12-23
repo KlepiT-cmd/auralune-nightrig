@@ -2,6 +2,7 @@
 // a lo-fi converter and tempo-locked chopping. See docs/dsp/nightrig-keysfx.md.
 #pragma once
 #include "nightrig/core/Biquad.h"
+#include "nightrig/core/Module.h"
 #include "nightrig/core/Smoother.h"
 #include "nightrig/pedals/SpacePedals.h"
 #include <array>
@@ -25,11 +26,13 @@ public:
     bool ringing() const noexcept { return ringing_; }
     /** Time for a released note to fall by 60 dB. release 0..1. */
     static double releaseSeconds(double release) noexcept;
+    /** Longest time a note is still held after the instrument has stopped, until its resonator has died away. */
+    static constexpr double kHoldSeconds = 0.7;
 private:
     struct Voice {
         std::complex<double> pole, z1, z2;     // two equal resonators on the note
         double feed = 0.0, magnitude = 0.0, peak = 0.0, target = 0.0, env = 0.0;
-        double phase[2] = {}, drift = 0.0;
+        double phase[2] = {}, step[2] = {}, drift = 0.0;
         double partial[2][kPartials] = {};     // phases of the additive sounds
         int seen = 0;                          // control periods in a row in which the note stood out
         int hidden = 0;                        // ... in which lower notes explained it
@@ -37,9 +40,12 @@ private:
     };
     void clear() noexcept;
     void listen() noexcept;
-    double sr_ = 48000.0, slowRate_ = 24000.0, sum_ = 0.0, wobble_ = 0.0, loud_ = 0.0;
+    void control() noexcept;
+    void play(float* const* ch, int nch, int from, int to, double up, double down) noexcept;
+    double lowpass(double hz) const noexcept;
+    double sr_ = 48000.0, slowRate_ = 24000.0, sum_ = 0.0, wobble_ = 0.0, cut_ = 1.0;
     int decimate_ = 2, count_ = 0, sinceListen_ = 0, listenEvery_ = 32, type_ = 0;
-    bool snap_ = true, ringing_ = false;
+    bool snap_ = true, first_ = true, ringing_ = false;
     std::array<Voice, kNotes> voices_;
     LinearSmoother active_, level_, cutoff_, direct_;
     std::array<double, 2> low1_{}, low2_{};
@@ -64,19 +70,27 @@ enum class ChopType : int { Pulse = 0, Reverse, Stutter, Scratch, kCount };
 /** Position in the song. bpm <= 0: the host gives no tempo. */
 struct Beat { double bpm = 0.0, position = 0.0; bool playing = false; };
 
+/** The song position offset samples into the block. Hosts can send NaN, infinite or absurd values: a bad
+    tempo counts as unknown, a bad position as a stopped transport. */
+Beat beatAt(const ProcessContext& ctx, int offset, double sampleRate) noexcept;
+
 /** Cuts the sound into slices on the beat: pulses it, plays it backwards, repeats it or
     moves it to and fro like a record under the hand. */
 class Chopper {
 public:
-    static constexpr double kFallbackBpm = 120.0, kMinBpm = 40.0, kMaxBeats = 2.0;
+    static constexpr double kFallbackBpm = 120.0, kMinBpm = 40.0, kMaxBpm = 400.0, kMaxBeats = 2.0;
     void prepare(double sampleRate);
     void reset(bool on, int type) noexcept;
     /** beats: slice length; shape and mix 0..1. beat.position belongs to the first sample. */
     void process(float* const* ch, int nch, int n, bool on, int type, double beats, double shape, double mix, const Beat& beat) noexcept;
 private:
-    double sr_ = 48000.0, position_ = 0.0, beats_ = 0.5;
-    int type_ = 0, sinceStart_ = 0, sliceLength_ = 1, repeats_ = 2;
-    double slice_ = -1.0;
+    struct Slice { double number = 0.0, phase = 0.0; int age = 0, length = 16, repeats = 2; bool valid = false; }; // age and length in samples
+    struct Read { double gain, delay; };
+    void startSlice(double step, bool fadeOver) noexcept;
+    Read readOf(const Slice& slice, double shape) const noexcept;
+    double sr_ = 48000.0, position_ = 0.0, beats_ = 0.5, blend_ = 1.0;
+    int type_ = 0;
+    Slice now_, before_;                     // before_ is heard while blend_ < 1
     bool snap_ = true;
     LinearSmoother active_, mix_, shape_;
     std::array<DelayLine, 2> lines_;

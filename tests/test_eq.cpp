@@ -195,3 +195,132 @@ TEST("eq: 44.1-192 kHz, blocks 16-8192, mono/stereo all stable") {
                     CHECK_MSG(ok, "sr " + std::to_string(sr) + " block " + std::to_string(block));
                 }
 }
+
+// NR-H1: a quality change in linear phase must move the wet kernel, the dry
+// (bypass/delta) delay and the reported latency together — 0 samples apart in
+// all six directions.
+TEST("eq: linear-phase quality switch keeps wet, dry and reported latency aligned (NR-H1)") {
+    const int qs[3] = { 0, 1, 2 };
+    for (int from : qs) for (int to : qs) {
+        if (from == to) continue;
+        for (int bypass = 0; bypass < 2; ++bypass) {
+            const std::string tag = std::to_string(from) + "->" + std::to_string(to) + (bypass ? " bypass" : " wet");
+            eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(from));
+            m.prepare(kSr, 256, 1);
+            Buffer silence(1, std::vector<float>(9600, 0.0f));
+            render(m, silence, 256);
+            CHECK(m.latencySamples() == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(from)) / 2);
+            setParam(m, "quality", static_cast<float>(to));
+            if (bypass) setParam(m, "bypass", 1);
+            render(m, silence, 256); // fade out, swap kernel + dry delay + latency, fade in
+            const int lat = m.latencySamples();
+            CHECK_MSG(lat == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(to)) / 2, tag + " lat " + std::to_string(lat));
+            Buffer imp(1, std::vector<float>(12000, 0.0f)); imp[0][0] = 1.0f;
+            render(m, imp, 256);
+            int peak = 0; for (int i = 1; i < 12000; ++i) if (std::fabs(imp[0][static_cast<size_t>(i)]) > std::fabs(imp[0][static_cast<size_t>(peak)])) peak = i;
+            CHECK_MSG(peak == lat, tag + " impulse at " + std::to_string(peak) + ", reported " + std::to_string(lat));
+            CHECK_MSG(std::fabs(imp[0][static_cast<size_t>(peak)] - 1.0f) < 1e-3, tag + " peak " + std::to_string(imp[0][static_cast<size_t>(peak)]));
+        }
+    }
+}
+
+// NR-01: the quality switch itself must be continuous — no dropout while the
+// new kernel fills, no jump in the dry (bypass/delta) path. Continuous tone,
+// switch at sample 16384, 6 directions x normal / bypass / delta = 18 runs.
+TEST("eq: linear-phase quality switch is continuous: no dropout, no jump (NR-01)") {
+    const int qs[3] = { 0, 1, 2 };
+    const int frames = 16384 + 24000, switchAt = 16384;
+    for (int from : qs) for (int to : qs) {
+        if (from == to) continue;
+        for (int mode = 0; mode < 3; ++mode) { // 0 normal, 1 bypass, 2 delta
+            const std::string tag = std::to_string(from) + "->" + std::to_string(to) + (mode == 0 ? " normal" : mode == 1 ? " bypass" : " delta");
+            eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(from));
+            if (mode == 1) setParam(m, "bypass", 1);
+            if (mode == 2) setParam(m, "delta", 1);
+            m.prepare(kSr, 256, 1);
+            Buffer x(1, std::vector<float>(static_cast<size_t>(frames)));
+            for (int i = 0; i < frames; ++i)
+                x[0][static_cast<size_t>(i)] = 0.5f * static_cast<float>(std::cos(kTwoPi * 992.1875 * (i - 12544) / kSr));
+            Buffer a(1, std::vector<float>(x[0].begin(), x[0].begin() + switchAt));
+            Buffer b(1, std::vector<float>(x[0].begin() + switchAt, x[0].end()));
+            render(m, a, 256);
+            setParam(m, "quality", static_cast<float>(to));
+            render(m, b, 256);
+            std::vector<float> y(a[0]); y.insert(y.end(), b[0].begin(), b[0].end());
+
+            CHECK_MSG(m.latencySamples() == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(to)) / 2, tag + " final latency");
+            const int start = eq::kLinearBlock + eq::kMaxKernel; // past the initial fill at any quality
+            double maxStep = 0.0, maxAbs = 0.0;
+            int run = 0, longestQuiet = 0;
+            for (int i = start; i < frames; ++i) {
+                const double v = y[static_cast<size_t>(i)];
+                maxStep = std::max(maxStep, std::fabs(v - static_cast<double>(y[static_cast<size_t>(i - 1)])));
+                maxAbs = std::max(maxAbs, std::fabs(v));
+                run = std::fabs(v) < 0.01 ? run + 1 : 0;
+                longestQuiet = std::max(longestQuiet, run);
+            }
+            bool finite = true; for (float v : y) finite &= std::isfinite(v);
+            CHECK_MSG(finite, tag + " finite");
+            if (mode == 2) {
+                // flat EQ: wet == delayed dry before, during and after the switch
+                CHECK_MSG(maxAbs < 1e-3, tag + " delta residue " + std::to_string(maxAbs));
+            } else {
+                // steady tone step is 0.0649; the latency crossfade may add at most 1/480 per sample
+                CHECK_MSG(maxStep < 0.075, tag + " max step " + std::to_string(maxStep));
+                CHECK_MSG(longestQuiet <= 48, tag + " quiet run " + std::to_string(longestQuiet) + " samples");
+            }
+        }
+    }
+}
+
+TEST("eq: rapid quality changes in linear phase settle on the last one with aligned latency (NR-01)") {
+    eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", 0);
+    m.prepare(kSr, 128, 2);
+    const int seq[] = { 2, 1, 0, 2, 0, 1 };
+    bool finite = true;
+    for (int q : seq) {
+        setParam(m, "quality", static_cast<float>(q));
+        auto blk = noise(2, 1500, static_cast<uint32_t>(q + 7));
+        render(m, blk, 128);
+        for (auto& ch : blk) for (float v : ch) finite &= std::isfinite(v);
+    }
+    CHECK(finite);
+    Buffer silence(2, std::vector<float>(12000, 0.0f));
+    render(m, silence, 128);
+    const int lat = m.latencySamples();
+    CHECK(lat == eq::kLinearBlock + eq::linearKernelLength(QualityMode::Normal) / 2);
+    Buffer imp(2, std::vector<float>(8000, 0.0f)); imp[0][0] = imp[1][0] = 1.0f;
+    render(m, imp, 128);
+    int peak = 0; for (int i = 1; i < 8000; ++i) if (std::fabs(imp[0][static_cast<size_t>(i)]) > std::fabs(imp[0][static_cast<size_t>(peak)])) peak = i;
+    CHECK_MSG(peak == lat, "impulse at " + std::to_string(peak) + ", reported " + std::to_string(lat));
+}
+
+// NR-H2: loudness match measures per-channel energy, so pure side (L = -R)
+// is matched as well as pure mid (L = R): <= 0.2 dB after settling.
+TEST("eq: loudness match works for same and opposite polarity stereo (NR-H2)") {
+    for (int opposite = 0; opposite < 2; ++opposite) {
+        eq::NightrigEq m; setParam(m, "out.gain", 12); setParam(m, "match", 1);
+        m.prepare(kSr, 256, 2);
+        auto b = noise(2, 96000, 4242, 0.1f);
+        for (size_t i = 0; i < b[0].size(); ++i) b[1][i] = opposite ? -b[0][i] : b[0][i];
+        const auto x = b;
+        render(m, b, 256);
+        const double dbL = db(rms(b[0], 72000) / rms(x[0], 72000)), dbR = db(rms(b[1], 72000) / rms(x[1], 72000));
+        CHECK_MSG(std::fabs(dbL) <= 0.2 && std::fabs(dbR) <= 0.2,
+                  std::string(opposite ? "opposite" : "same") + " polarity residual " + std::to_string(dbL) + " / " + std::to_string(dbR) + " dB");
+    }
+}
+
+TEST("eq: a reset during a quality change still ends at the wanted latency (NR2-03)") {
+    for (int resetAt : { 0, 1024, 4096, 8192, 8704, 8960 }) for (auto [from, to] : { std::pair{ 0, 2 }, std::pair{ 2, 0 } }) {
+        eq::NightrigEq m; setParam(m, "eq.phase", 1); setParam(m, "quality", static_cast<float>(from));
+        m.prepare(48000.0, 256, 2);
+        setParam(m, "quality", static_cast<float>(to));
+        for (int pos = 0; pos < 48000 + resetAt; pos += 256) {
+            if (pos == resetAt) m.reset();
+            auto b = sine(2, 256, 440, 48000.0); render(m, b, 256);
+        }
+        CHECK_MSG(m.latencySamples() == eq::kLinearBlock + eq::linearKernelLength(static_cast<QualityMode>(to)) / 2,
+                  "reset at " + std::to_string(resetAt) + " towards " + std::to_string(to) + ": " + std::to_string(m.latencySamples()));
+    }
+}

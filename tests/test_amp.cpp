@@ -364,6 +364,24 @@ TEST("amp: cabinets differ and roll off like speakers; user IR is conformed") {
     CHECK(difference(before[0], after[0]) > -20.0);
 }
 
+TEST("amp: a silent or impossible user IR is refused, the loudest channel of a file is used (NR2-05)") {
+    std::vector<float> ir(2000, 0.0f); for (size_t i = 0; i < 2000; ++i) ir[i] = 0.5f * std::exp(-static_cast<float>(i) / 60.0f);
+    const std::vector<float> silent(2000, 0.0f);
+    const float* stereo[2] = { silent.data(), ir.data() };
+    CHECK(NightrigAmp::loudestChannel(stereo, 2, 2000) == 1);
+    const float* equal[2] = { ir.data(), ir.data() };
+    CHECK(NightrigAmp::loudestChannel(equal, 2, 2000) == 0);
+    NightrigAmp m; setParam(m, "cab.type", static_cast<float>(NightrigAmp::kCabUser));
+    CHECK(m.setUserIr(ir, kRate));
+    const auto play = [&] { m.prepare(kRate, 256, 2); const auto di = guitar(kRate, 0.5); Buffer b{ di, di }; render(m, b, 256); return b; };
+    const auto good = play();
+    CHECK(rms(good[0]) > 0.01);
+    CHECK(!m.setUserIr(silent, kRate));
+    for (double rate : { 0.0, 100.0, 1e9, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity() }) CHECK(!m.setUserIr(ir, rate));
+    CHECK(m.hasUserIr()); CHECK(play() == good); // the one before stays
+    CHECK(m.setUserIr({}, 0.0)); CHECK(!m.hasUserIr());
+}
+
 TEST("amp: extreme settings, all rates and block sizes stay finite") {
     for (double sr : { 44100.0, 96000.0, 192000.0 })
         for (int block : { 16, 32, 8192 })

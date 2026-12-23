@@ -4,6 +4,7 @@
 #include "DrumVoice.h"
 #include "HitLayer.h"
 #include "nightrig/core/Module.h"
+#include "nightrig/core/MonoKey.h"
 #include "nightrig/core/OutputStage.h"
 #include "nightrig/core/Platform.h"
 #include "nightrig/pedals/DriveSection.h"
@@ -70,6 +71,8 @@ private:
     DrumVoice voice_;
     BusCompressor comp_;
     pedals::DriveSection drive_;
+    MonoKey monoKey_;
+    pedals::DelayLine keyDelay_;             // lines the key up with the output of the drive
     HitLayer layer_;
     pedals::LoFi lofi_;
     pedals::Chopper chop_;
@@ -80,6 +83,7 @@ private:
     pedals::Reverb reverb_;
     OutputStage output_;
     std::atomic<double> bpm_{ 0.0 };         // last host tempo, for the tail
+    std::atomic<double> layerRinging_{ 0.0 }; // seconds the layer still sounds
     std::atomic<bool> delayRinging_{ false }, reverbRinging_{ false }; // switched off but still audible
     std::atomic<float> inPeak_{ 0.0f }, outPeak_{ 0.0f }, reduction_{ 0.0f }, gateGain_{ 1.0f };
     std::atomic<int> hits_{ 0 };
