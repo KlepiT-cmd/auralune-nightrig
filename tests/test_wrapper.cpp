@@ -5,6 +5,8 @@
 #include "AmpEditor.h"
 #include "NightrigProcessor.h"
 #include "nightrig/amp/HeadNames.h"
+#include "nightrig/bass/BassNames.h"
+#include "nightrig/bass/NightrigBass.h"
 #include "nightrig/drumfx/NightrigDrumFx.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/keysfx/NightrigKeysFx.h"
@@ -124,6 +126,40 @@ TEST("wrapper: choosing a drum and a drum preset are one undo step each") {
     sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
     CHECK(value(p, "drum.type") == 7.0f); CHECK(value(p, "layer.on") == 1.0f);
     p.undo(); CHECK(value(p, "drum.type") == 2.0f); CHECK(value(p, "layer.on") == 0.0f);
+}
+
+TEST("wrapper: bass heads and factory sounds are one undo step each, heads remember their panel") {
+    NightrigProcessor p("nightrig.bass");
+    std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+    const auto pick = [&](int head) { const auto& n = bass::kBassNames[static_cast<size_t>(head)]; clickTitle(*ed, juce::String(n.make) + " " + n.model); };
+    gesture(p, "amp.gain", 8.0f); gesture(p, "amp.deep", 1.0f);
+    pick(5);
+    CHECK(value(p, "amp.head") == 5.0f); CHECK(value(p, "amp.deep") == 0.0f); CHECK_NEAR(value(p, "amp.gain"), bass::headModels()[5].defaults[0], 1e-3);
+    pick(2);
+    CHECK_NEAR(value(p, "amp.gain"), 8.0, 1e-3); CHECK(value(p, "amp.deep") == 1.0f);
+    p.undo(); CHECK(value(p, "amp.head") == 5.0f); CHECK(value(p, "amp.deep") == 0.0f);
+    std::function<juce::ComboBox*(juce::Component&)> find = [&](juce::Component& c) -> juce::ComboBox* {
+        if (auto* b = dynamic_cast<juce::ComboBox*>(&c); b != nullptr && b->getTitle() == "Factory sounds") return b;
+        for (auto* child : c.getChildren()) if (auto* b = find(*child)) return b;
+        return nullptr;
+    };
+    auto* sounds = find(*ed); REQUIRE(sounds != nullptr);
+    CHECK(sounds->getNumItems() == 22);
+    int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Synth Bass Saw") index = i;
+    REQUIRE(index >= 0);
+    sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
+    CHECK(value(p, "amp.head") == 6.0f); CHECK(value(p, "synth.on") == 1.0f);
+    p.undo(); CHECK(value(p, "amp.head") == 5.0f); CHECK(value(p, "synth.on") == 0.0f);
+}
+
+TEST("wrapper: bass loads and restores a user cabinet") {
+    const auto file = writeIr("nightrig_bass_ir.wav", 60.0f);
+    NightrigProcessor p("nightrig.bass"), q("nightrig.bass");
+    CHECK(p.loadIrUndoable(file));
+    CHECK(value(p, "cab.type") == static_cast<float>(bass::NightrigBass::kCabUser));
+    CHECK(q.loadStateText(p.saveStateText())); CHECK(q.irLoaded() && q.irFile() == file);
+    p.undo(); CHECK(value(p, "cab.type") == 0.0f);
+    file.deleteFile();
 }
 
 TEST("wrapper: chopping follows the song position of the host") {

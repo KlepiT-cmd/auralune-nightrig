@@ -1,5 +1,6 @@
 #include "NightrigProcessor.h"
 #include "AmpEditor.h"
+#include "BassEditor.h"
 #include "EqEditor.h"
 #include "DrumsEditor.h"
 #include "KeysEditor.h"
@@ -182,15 +183,15 @@ std::string NightrigProcessor::saveStateText(StateMap meta) const {
 juce::File NightrigProcessor::irFile() const { const juce::ScopedLock lock(irLock_); return irFile_; }
 
 void NightrigProcessor::clearIr(const juce::File& keepPath) {
-    if (auto* amp = dynamic_cast<amp::NightrigAmp*>(module_.get())) amp->setUserIr({}, 0.0);
+    if (auto* host = dynamic_cast<amp::UserIrHost*>(module_.get())) host->setUserIr({}, 0.0);
     const juce::ScopedLock lock(irLock_);
     irFile_ = keepPath;
     irLoaded_ = false;
 }
 
 bool NightrigProcessor::readIr(const juce::File& file) {
-    auto* amp = dynamic_cast<amp::NightrigAmp*>(module_.get());
-    if (amp == nullptr || !file.existsAsFile()) return false;
+    auto* host = dynamic_cast<amp::UserIrHost*>(module_.get());
+    if (host == nullptr || !file.existsAsFile()) return false;
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
@@ -199,7 +200,7 @@ bool NightrigProcessor::readIr(const juce::File& file) {
     juce::AudioBuffer<float> buffer(static_cast<int>(reader->numChannels), n);
     if (!reader->read(&buffer, 0, n, 0, true, true)) return false;
     const auto* d = buffer.getReadPointer(0); // a stereo IR contributes its left channel
-    amp->setUserIr(std::vector<float>(d, d + n), reader->sampleRate);
+    host->setUserIr(std::vector<float>(d, d + n), reader->sampleRate);
     const juce::ScopedLock lock(irLock_);
     irFile_ = file;
     irLoaded_ = true;
@@ -260,7 +261,8 @@ bool NightrigProcessor::loadStateUndoable(const std::string& text) {
 bool NightrigProcessor::loadIrUndoable(const juce::File& file) {
     const auto before = saveStateText();
     if (!readIr(file)) return false;
-    if (auto* cab = parameterFor("cab.type")) cab->setValueNotifyingHost(cab->convertTo0to1(static_cast<float>(amp::NightrigAmp::kCabUser)));
+    const auto* host = dynamic_cast<const amp::UserIrHost*>(module_.get());
+    if (auto* cab = parameterFor("cab.type"); cab != nullptr && host != nullptr) cab->setValueNotifyingHost(cab->convertTo0to1(static_cast<float>(host->userCabChoice())));
     dropStaleHistory();
     undo_.beginNewTransaction();
     return undo_.perform(new StateChange(*this, before, saveStateText()));
@@ -268,6 +270,7 @@ bool NightrigProcessor::loadIrUndoable(const juce::File& file) {
 
 juce::AudioProcessorEditor* NightrigProcessor::createEditor() {
     if (dynamic_cast<amp::NightrigAmp*>(module_.get()) != nullptr) return new AmpEditor(*this);
+    if (dynamic_cast<bass::NightrigBass*>(module_.get()) != nullptr) return new BassEditor(*this);
     if (dynamic_cast<eq::NightrigEq*>(module_.get()) != nullptr) return new EqEditor(*this);
     if (dynamic_cast<keysfx::NightrigKeysFx*>(module_.get()) != nullptr) return new KeysEditor(*this);
     if (dynamic_cast<drumfx::NightrigDrumFx*>(module_.get()) != nullptr) return new DrumsEditor(*this);

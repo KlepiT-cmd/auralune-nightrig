@@ -58,4 +58,4 @@ Latency at 48 kHz: 37 / 39 / 40 samples (Eco / Normal / Ultra), about 0.8 ms. CP
 machine, one core, block 256: Eco 2.6–4.2 %, Normal 3.9–7.3 %, Ultra 6.3–11.4 % (`nightrig-bench nightrig.amp`).
 
 ## Not in this version
-Dual amp, dual microphone, bass heads, NAM captures, tuner, scenes, MIDI learn.
+Dual amp, dual microphone, NAM captures, tuner, scenes, MIDI learn. Bass heads are in [Nightrig Bass](nightrig-bass.md).

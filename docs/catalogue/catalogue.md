@@ -65,6 +65,14 @@ Effects: gate, body/attack/sustain/tone, bus compressor, drives (Tape Warmth, Tu
 that answers each hit (Sub Boom, Kick Punch, Snare Crack, Clap, Long Bass, Electro Tom), gated reverb, plus the shared lo-fi,
 chop, modulation, delay and reverb. See `docs/dsp/nightrig-drumfx.md`.
 
+## Nightrig Bass (owner request 2026-12-23)
+
+Module id `nightrig.bass`; working name. **The name and the archetype names below are proposals, not yet approved by the owner.**
+Effects for bass tracks. Heads: American Tweed Bass 59, American Flip-Top 64, American Tube Stack 70, British Bass 100, American
+Solid-State 69, American Solid-State 83, American Hybrid 350, Modern Bass Drive. The UI shows real make and model as text (ADR 0004).
+Eight matching cabinets, user IR import, DI blend. Drives: Warm Preamp, Round Overdrive, Grind, Wool Fuzz, Ripped Fuzz, Octave Growl.
+Octaver, bass synth and envelope filter, plus the shared compressor, chop, modulation, delay and reverb. See `docs/dsp/nightrig-bass.md`.
+
 ## Nightrig Drums (§4.3)
 Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
 **Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** (generic stand-ins for the

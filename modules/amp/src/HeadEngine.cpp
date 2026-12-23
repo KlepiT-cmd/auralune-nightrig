@@ -18,6 +18,11 @@ void HeadEngine::Filter::set(FilterType t, double hz, double q, double db, doubl
     c = active ? designBiquad(t, hz, q, db, fs) : BiquadCoeffs::identity();
 }
 
+void HeadEngine::Filter::setAlways(FilterType t, double hz, double q, double db, double fs) noexcept {
+    active = true;
+    c = designBiquad(t, hz, q, db, fs);
+}
+
 void HeadEngine::Stage::reset() noexcept {
     divider.reset(); cathode.reset(); clip.reset(); coupling.z = 0.0; gridCharge = 0.0;
 }
@@ -32,12 +37,13 @@ void HeadEngine::setOversampling(int factor) noexcept {
     os_.setFactor(factor);
     fs_ = baseRate_ * os_.factor();
     drive_.setSampleRate(fs_);
+    driveBlend_.prepare(fs_, 0.030);
     configure();
     reset();
 }
 
 void HeadEngine::select(int head, int mode) noexcept {
-    head_ = std::clamp(head, 0, kNumHeads - 1);
+    head_ = std::clamp(head, 0, numHeads_ - 1);
     mode_ = std::clamp(mode, 0, model().numModes() - 1);
     configure();
     reset();
@@ -50,6 +56,11 @@ void HeadEngine::reset() noexcept {
     cut_.z = transformerLow_.z = transformerHigh_.z = 0.0;
     presence_.reset(); depth_.reset(); speakerBump_.reset(); speakerRise_.reset();
     driver_.reset(); pushA_.reset(); pushB_.reset(); notch_.reset();
+    for (auto& b : bands_) b.reset();
+    for (auto& b : deepBands_) b.reset();
+    brightBand_.reset();
+    driveLow1_.z = driveLow2_.z = 0.0;
+    snapDrive_ = true;
     gridCharge_ = supply_ = 0.0;
     snapMaster_ = true;
 }
@@ -62,7 +73,7 @@ void HeadEngine::configure() noexcept {
         auto& s = stages_[i];
         s.hasDivider = t.in.source > 0.0;
         s.coupling.setFrequency(t.coupling, fs_);
-        s.idle = -0.2 * t.cutoff;
+        s.idle = t.solid ? 0.0 : -0.2 * t.cutoff;
         s.idleOut = AntialiasedClipper::shape(s.idle, t.gridLimit, t.cutoff);
         s.cathode.set(FilterType::LowShelf, std::max(20.0, t.cathodeHz), 0.6, t.cathodeDb, fs_);
     }
@@ -156,6 +167,19 @@ void HeadEngine::updatePanel(const Panel& p) noexcept {
         }
     }
     buildToneStack(p);
+    for (size_t i = 0; i < bands_.size(); ++i) {
+        const auto& b = h.bands[i];
+        if (b.knob < 0) { bands_[i].active = false; continue; }
+        const double x = p.knobs[static_cast<size_t>(b.knob)] * 0.2 - 1.0;
+        const double hz = b.sweepKnob < 0 ? b.hz : b.hz * std::pow(b.sweepHz / b.hz, p.knobs[static_cast<size_t>(b.sweepKnob)] * 0.1);
+        bands_[i].setAlways(b.type, hz, b.q, x * (x > 0.0 ? b.boostDb : b.cutDb), fs_);
+    }
+    const auto add = [this](Filter& f, const SwitchBand& b) {
+        if (std::fabs(b.db) > 0.0) f.setAlways(b.type, b.hz, b.q, b.db, fs_); else f.active = false;
+    };
+    add(brightBand_, h.brightBand);
+    for (size_t i = 0; i < deepBands_.size(); ++i) add(deepBands_[i], h.deepBands[i]);
+    blend_ = p.knobs[Gain2] * 0.1;
 
     const auto& pw = h.power;
     masterGain_ = m.makeup * (h.labels[Master] ? audioTaper(p.knobs[Master] * 0.1) : 1.0);
@@ -165,16 +189,54 @@ void HeadEngine::updatePanel(const Panel& p) noexcept {
     presence_.set(FilterType::HighShelf, pw.presenceHz, 0.6, h.labels[Presence] ? pw.feedbackDb * p.knobs[Presence] * 0.1 : 0.0, fs_);
     depth_.set(FilterType::LowShelf, pw.depthHz, 0.8, h.labels[Depth] ? pw.feedbackDb * p.knobs[Depth] * 0.1 : 0.0, fs_);
     // Cut: 4.7 nF and a 250k pot across the phase inverter outputs.
-    cut_.setFrequency(h.labels[Cut] ? 16000.0 * std::pow(0.09, p.knobs[Cut] * 0.1) : 0.45 * fs_, fs_);
+    cut_.setFrequency(h.labels[Cut] && h.cutIsLowpass ? 16000.0 * std::pow(0.09, p.knobs[Cut] * 0.1) : 0.45 * fs_, fs_);
 }
 
 inline double HeadEngine::tube(Stage& s, const Triode& t, double grid) noexcept {
+    if (t.solid) return s.coupling.high(-t.gain * s.clip.process(s.cathode.process(grid), t.gridLimit, t.cutoff));
     // Grid current charges the coupling capacitor on loud peaks; the bias then
     // drifts towards cutoff and recovers slowly (compression, "bloom").
     const double g = s.cathode.process(grid) - s.gridCharge;
     const double over = g - 0.8 * t.gridLimit;
     s.gridCharge += over > 0.0 ? chargeRate_ * over : -releaseRate_ * s.gridCharge;
     return s.coupling.high(-t.gain * (s.clip.process(g + s.idle, t.gridLimit, t.cutoff) - s.idleOut));
+}
+
+void HeadEngine::resetDrive(const DriveSettings& d) noexcept {
+    drive_.reset(d.on, d.type);
+    driveLow1_.z = driveLow2_.z = 0.0;
+    snapDrive_ = true;
+}
+
+// lows + pedal(x - lows): with the pedal transparent the sum is x again, so nothing is lost at the crossover.
+void HeadEngine::processDrive(double* x, int n, const DriveSettings& d) noexcept {
+    driveBlend_.setTarget(static_cast<float>(d.blend));
+    const double lowsTarget = d.cleanBelow > 0.0 ? 1.0 : 0.0;
+    if (snapDrive_) { driveBlend_.setImmediate(driveBlend_.target()); driveLows_ = lowsTarget; }
+    if (d.cleanBelow > 0.0) { driveLow1_.a = driveLow2_.a = 1.0 - std::exp(-kTwoPi * d.cleanBelow / fs_); }
+    const bool plain = driveLows_ <= 0.0 && lowsTarget <= 0.0 && !driveBlend_.isSmoothing() && driveBlend_.current() >= 1.0f;
+    snapDrive_ = false;
+    if (plain) { drive_.process(x, n, d.on, d.type, d.drive, d.tone, d.level); return; }
+    constexpr int kPart = 64;
+    std::array<double, kPart> dry, low;
+    const double step = std::clamp(lowsTarget - driveLows_, -1.0, 1.0) * std::min(1.0, n / (0.020 * fs_)) / n;
+    for (int start = 0; start < n; start += kPart) {
+        const int len = std::min(kPart, n - start);
+        double* v = x + start;
+        for (int i = 0; i < len; ++i) {
+            const auto k = static_cast<size_t>(i);
+            driveLows_ = std::clamp(driveLows_ + step, 0.0, 1.0);
+            dry[k] = v[i];
+            low[k] = driveLows_ * driveLow2_.low(driveLow1_.low(v[i]));
+            v[i] -= low[k];
+        }
+        drive_.process(v, len, d.on, d.type, d.drive, d.tone, d.level);
+        for (int i = 0; i < len; ++i) {
+            const auto k = static_cast<size_t>(i);
+            v[i] = dry[k] + driveBlend_.next() * (v[i] + low[k] - dry[k]);
+        }
+    }
+    if (std::fabs(lowsTarget - driveLows_) < 1e-3) driveLows_ = lowsTarget;
 }
 
 void HeadEngine::process(const double* in, double* out, int n, const Panel& panel, const DriveSettings& drive) noexcept {
@@ -194,24 +256,45 @@ void HeadEngine::process(const double* in, double* out, int n, const Panel& pane
     double* x = os_.upsample(in, n);
     const int total = n * os_.factor();
     for (int i = 0; i < total; ++i) x[i] *= kInputVolts;
-    drive_.process(x, total, drive.on, drive.type, drive.drive, drive.tone, drive.level);
-    if (snapMaster_) { masterNow_ = masterGain_; snapMaster_ = false; }
-    const double masterStep = (masterGain_ - masterNow_) / total;
+    processDrive(x, total, drive);
+    if (snapMaster_) { masterNow_ = masterGain_; blendNow_ = blend_; brightNow_ = panel.bright; deepNow_ = panel.deep; snapMaster_ = false; }
+    const double brightStep = (panel.bright - brightNow_) / total, deepStep = (panel.deep - deepNow_) / total;
+    // The switch filters always run; the switch fades between their input and output.
+    const auto fade = [](Filter& f, double v, double amount) { return f.active ? v + amount * (f.process(v) - v) : v; };
+    const double masterStep = (masterGain_ - masterNow_) / total, blendStep = (blend_ - blendNow_) / total;
+    const auto& h = model();
+    const bool hasBands = h.bands[0].knob >= 0;
     for (int i = 0; i < total; ++i) {
-        double v = x[i];
+        double v = x[i], tap = 0.0;
+        blendNow_ += blendStep;
+        brightNow_ += brightStep;
+        deepNow_ += deepStep;
         for (int s = 0; s < count; ++s) {
             auto& st = stages_[static_cast<size_t>(s)];
             const auto& t = m.triodes[static_cast<size_t>(s)];
+            if (h.brightBand.before == s) v = fade(brightBand_, v, brightNow_);
+            for (size_t b = 0; b < deepBands_.size(); ++b) if (h.deepBands[b].before == s) v = fade(deepBands_[b], v, deepNow_);
             double grid = st.hasDivider ? st.divider.process(v) : v;
             // Jumpered: both volumes see the first stage, 470k mixing resistors halve the sum.
             if (m.jumpered && s == 1) grid = 0.5 * (grid + parallel_.process(v));
             v = tube(st, t, grid);
+            if (s == m.blendFrom) tap = v;
+            if (s == m.blendTo) v = blendNow_ * v + (1.0 - blendNow_) * m.blendGain * tap;
             if (hasTone && s == m.toneAfter) v = tone_.process(v);
+            if (hasBands && s == m.toneAfter) {
+                for (auto& b : bands_) v = b.process(v);
+                if (h.brightBand.before < 0) v = fade(brightBand_, v, brightNow_);
+                for (size_t b = 0; b < deepBands_.size(); ++b) if (h.deepBands[b].before < 0) v = fade(deepBands_[b], v, deepNow_);
+            }
         }
         v = depth_.process(presence_.process(v * (masterNow_ += masterStep)));
         v = cut_.low(driver_.process(v * pw.driverGain, pw.driverLimit, pw.driverLimit));
 
         // Push-pull pair: each tube runs into grid current one way and cutoff the other.
+        if (pw.solid) {
+            x[i] = transformerHigh_.low(transformerLow_.high(pushA_.process(v / bias, 1.0, 1.0)));
+            continue;
+        }
         const double supply = 1.0 - sagDepth * supply_;
         const double u = v / (bias * supply);
         // Overdriven grids push the bias colder for a moment: more crossover notch.
@@ -227,6 +310,9 @@ void HeadEngine::process(const double* in, double* out, int n, const Panel& pane
         x[i] = speakerRise_.process(speakerBump_.process(y));
     }
     masterNow_ = masterGain_;
+    blendNow_ = blend_;
+    brightNow_ = panel.bright;
+    deepNow_ = panel.deep;
     os_.downsample(out, n);
 }
 

@@ -17,13 +17,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHIPPED = ["core", "modules", "wrappers", "ui", "presets", "content", "tools"]
 BRANDS = [
     "fender", "marshall", "vox", "mesa", "boogie", "prs", "peavey", "orange amp", "engl", "bogner", "soldano",
-    "friedman", "dumble", "ampeg", "hiwatt", "laney", "roland", "boss ", "ibanez", "tube screamer", "electro-harmonix",
+    "friedman", "dumble", "ampeg", "gallien", "hartke", "darkglass", "hiwatt", "laney", "roland", "boss ", "ibanez", "tube screamer", "electro-harmonix",
     "big muff", "pro co", "klon", "line 6", "kemper", "neural dsp", "fractal", "celestion", "jensen", "eminence",
     "shure", "sennheiser", "neumann", "royer", "tr-808", "tr-909", "tr-606", "linndrum", "linn ", "avid", "pro tools",
     "image-line", "fl studio", "fruity", "fabfilter", "pro-q", "soundtoys", "valhalla", "universal audio",
 ]
-# The one file that may name real amplifiers, as plain text (docs/adr/0004-amp-names.md).
-NAME_TABLE = pathlib.PurePath("modules/amp/include/nightrig/amp/HeadNames.h")
+# The only files that may name real amplifiers, as plain text (docs/adr/0004-amp-names.md).
+NAME_TABLES = {pathlib.PurePath("modules/amp/include/nightrig/amp/HeadNames.h"),
+               pathlib.PurePath("modules/bass/include/nightrig/bass/BassNames.h")}
 ALLOWED_PHRASES = ["pro tools compatibility", "pro tools (aax)"]  # host names in docs/tests are fine; not shipped strings
 FORBIDDEN_PATHS = re.compile(r"(aax[-_]?sdk|vst2[-_]?sdk|(^|[/_-])pace([/_.-]|$)|ilok|wraptool|\.p12$|\.pfx$|\.mobileprovision$)", re.I)
 AUDIO_EXT = {".wav", ".aif", ".aiff", ".flac", ".nam", ".ir"}
@@ -43,7 +44,7 @@ def main() -> int:
             lic = path.with_suffix(path.suffix + ".licence.md")
             if not lic.exists():
                 errors.append(f"audio content without licence file: {rel} (expected {lic.name})")
-        if rel.parts[0] in SHIPPED and path.suffix.lower() in TEXT_EXT and rel != NAME_TABLE:
+        if rel.parts[0] in SHIPPED and path.suffix.lower() in TEXT_EXT and rel not in NAME_TABLES:
             text = path.read_text(encoding="utf-8", errors="ignore").lower()
             for brand in BRANDS:
                 for m in re.finditer(r"\b" + re.escape(brand.strip()) + r"\b", text):

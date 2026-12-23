@@ -1,28 +1,26 @@
 // Nightrig Amp — guitar amplifier heads, cabinets and microphones (CLAUDE.md §4.2).
 #pragma once
 
-#include "CabModel.h"
+#include "CabStage.h"
 #include "HeadEngine.h"
+#include "NoiseGate.h"
 #include "nightrig/core/Module.h"
 #include "nightrig/core/OutputStage.h"
 #include "nightrig/core/Platform.h"
 #include "nightrig/core/Smoother.h"
-#include "nightrig/core/ZeroLatencyConvolver.h"
 #include "nightrig/pedals/SpacePedals.h"
 
 #include <array>
 #include <atomic>
-#include <mutex>
 #include <vector>
 
 namespace nightrig::amp {
 
-constexpr int kCabBlock = 128;
 constexpr int kControlInterval = 32;         // pots are re-evaluated this often (samples)
 
 using nightrig::oversamplingFactor;
 
-class NightrigAmp final : public Module {
+class NightrigAmp final : public Module, public UserIrHost {
 public:
     static constexpr const char* kModuleId = "nightrig.amp";
     static constexpr int kStateVersion = 1;
@@ -42,9 +40,9 @@ public:
     double tailSeconds() const noexcept override;
     bool updateNonRealtime() override;
 
-    /** Non-RT: provide the impulse response used by the "User IR" cabinet. */
-    void setUserIr(std::vector<float> samples, double sampleRate);
-    bool hasUserIr() const;
+    void setUserIr(std::vector<float> samples, double sampleRate) override { cab_.setUserIr(std::move(samples), sampleRate); }
+    int userCabChoice() const noexcept override { return kCabUser; }
+    bool hasUserIr() const { return cab_.hasUserIr(); }
 
     /** The cabinet in use after resolving "Matched" (UI). */
     int resolvedCab() const noexcept;
@@ -68,8 +66,6 @@ private:
     void updateSelection() noexcept;
     DriveSettings driveSettings() const noexcept;
     void processSpace(float* const* ch, int nch, int n) noexcept;
-    void consumeKernels() noexcept;
-    float gateGain(float level) noexcept;
 
     ParameterStore params_;
     Index idx_{};
@@ -94,22 +90,8 @@ private:
     pedals::Reverb reverb_;
     std::atomic<bool> delayRinging_{ false }, reverbRinging_{ false }; // switched off but still audible
 
-    // Noise gate
-    float gateEnv_ = 0.0f, gateGain_ = 1.0f, gateRelease_ = 0.0f, gateOpenRate_ = 0.0f, gateCloseRate_ = 0.0f;
-    int gateHold_ = 0;
-
-    // Cabinet: three kernel sets handed over lock-free (active / fading / free).
-    std::array<ZeroLatencyConvolver, 2> conv_;
-    std::array<std::array<SplitKernel, 2>, 3> slots_;
-    std::atomic<int> pendingSet_{ -1 }, activeSet_{ -1 }, prevSet_{ -1 };
-    CabDesigner designer_;
-    std::vector<float> ir_;
-    std::array<float, 6> designed_{};
-    bool designValid_ = false;
-    mutable std::mutex userMutex_;       // non-RT threads only
-    std::vector<float> userIr_;
-    double userRate_ = 0.0;
-    std::atomic<uint32_t> userRevision_{ 0 };
+    NoiseGate gate_;
+    CabStage cab_;
 
     std::atomic<int> latency_{ 0 };
     std::atomic<float> inPeak_{ 0.0f }, outPeak_{ 0.0f };

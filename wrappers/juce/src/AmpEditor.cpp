@@ -15,41 +15,6 @@ static Colour tint(int head) { return col(kTints[static_cast<size_t>(head)]); }
 static const amp::HeadModel& modelOf(int head) { return amp::headModels()[static_cast<size_t>(head)]; }
 
 // ---------------------------------------------------------------------------
-HeadCard::HeadCard(int head, ui::NightrigLookAndFeel& lnf) : juce::Button("head"), head_(head), lnf_(lnf) {
-    const auto& n = amp::kHeadNames[static_cast<size_t>(head)];
-    setTitle(juce::String(n.make) + " " + n.model);
-    setDescription(modelOf(head).archetype);
-    setClickingTogglesState(false);
-}
-
-void HeadCard::paintButton(juce::Graphics& g, bool highlighted, bool down) {
-    const auto& p = lnf_.palette();
-    const auto& n = amp::kHeadNames[static_cast<size_t>(head_)];
-    const bool on = getToggleState();
-    auto r = getLocalBounds().toFloat().reduced(2.0f);
-    g.setColour(col(on ? p.surfaceRaised : p.surface).brighter(down ? 0.15f : highlighted ? 0.08f : 0.0f));
-    g.fillRoundedRectangle(r, ui::kCornerRadius);
-    if (on) {
-        g.setGradientFill(juce::ColourGradient(tint(head_).withAlpha(0.30f), r.getX(), r.getY(), tint(head_).withAlpha(0.0f), r.getX(), r.getBottom(), false));
-        g.fillRoundedRectangle(r, ui::kCornerRadius);
-    }
-    const bool focus = hasKeyboardFocus(true);
-    g.setColour(focus ? col(p.teal) : on ? tint(head_) : col(p.outline));
-    g.drawRoundedRectangle(r, ui::kCornerRadius, focus || on ? 2.0f : 1.0f);
-
-    auto t = getLocalBounds().reduced(9, 9);
-    g.setColour(on ? tint(head_) : col(p.text));
-    g.setFont(juce::FontOptions(16.0f, juce::Font::bold));
-    g.drawFittedText(n.make, t.removeFromTop(19), juce::Justification::centredLeft, 1, 0.8f);
-    g.setColour(col(p.text));
-    g.setFont(juce::FontOptions(12.5f));
-    g.drawFittedText(n.model, t.removeFromTop(30), juce::Justification::topLeft, 2, 0.9f);
-    g.setColour(col(p.textDim));
-    g.setFont(juce::FontOptions(10.5f));
-    g.drawFittedText(modelOf(head_).archetype, t, juce::Justification::bottomLeft, 2, 0.8f);
-}
-
-// ---------------------------------------------------------------------------
 AmpEditor::AmpEditor(NightrigProcessor& p)
     : juce::AudioProcessorEditor(p), proc_(p), amp_(dynamic_cast<amp::NightrigAmp&>(p.module())) {
     setLookAndFeel(&lnf_);
@@ -59,7 +24,8 @@ AmpEditor::AmpEditor(NightrigProcessor& p)
 
     for (int h = 0; h < amp::kNumHeads; ++h) {
         auto& c = cards_[static_cast<size_t>(h)];
-        c = std::make_unique<HeadCard>(h, lnf_);
+        const auto& n = amp::kHeadNames[static_cast<size_t>(h)];
+        c = std::make_unique<HeadCard>(HeadLook{ n.make, n.model, modelOf(h).archetype, tint(h) }, lnf_);
         c->onClick = [this, h] { selectHead(h); };
         content_.addAndMakeVisible(*c);
     }
@@ -324,53 +290,9 @@ void AmpEditor::paintPanel(juce::Graphics& g, juce::Rectangle<int> r, const juce
 }
 
 void AmpEditor::paintHead(juce::Graphics& g, juce::Rectangle<float> r) {
-    const auto& p = lnf_.palette();
     const int head = juce::jmax(0, shownHead_);
-    const auto accent = tint(head);
-    // Handle, cabinet, grille, control plate: a neutral head drawn in Nightrig's own style.
-    g.setColour(col(p.surfaceRaised).brighter(0.15f));
-    g.drawRoundedRectangle(r.getCentreX() - 70.0f, r.getY() + 1.0f, 140.0f, 22.0f, 9.0f, 5.0f);
-    auto box = r.withTrimmedTop(12.0f);
-    g.setGradientFill(juce::ColourGradient(col(p.surfaceRaised).brighter(0.10f), 0, box.getY(), col(p.surface).darker(0.3f), 0, box.getBottom(), false));
-    g.fillRoundedRectangle(box, 12.0f);
-    g.setColour(accent.withAlpha(0.65f)); g.drawRoundedRectangle(box.reduced(1.0f), 12.0f, 1.6f);
-
-    auto inner = box.reduced(14.0f);
-    auto grille = inner.removeFromTop(118.0f);
-    inner.removeFromTop(8.0f);
-    g.setColour(col(p.background).darker(0.5f)); g.fillRoundedRectangle(grille, 6.0f);
-    {
-        juce::Graphics::ScopedSaveState clip(g);
-        juce::Path area; area.addRoundedRectangle(grille, 6.0f); g.reduceClipRegion(area);
-        // Power tubes behind the grille; the glow follows the playing level.
-        for (int i = 0; i < 4; ++i) {
-            const float cx = grille.getRight() - 210.0f + 54.0f * static_cast<float>(i), cy = grille.getCentreY() + 6.0f;
-            const float glow = 0.30f + 0.65f * drive_;
-            juce::ColourGradient halo(col(p.amber).withAlpha(glow * 0.55f), cx, cy + 12.0f, col(p.amber).withAlpha(0.0f), cx + 58.0f, cy + 12.0f, true);
-            g.setGradientFill(halo); g.fillEllipse(cx - 58.0f, cy - 46.0f, 116.0f, 116.0f);
-            juce::Path glass; glass.addRoundedRectangle(cx - 13.0f, cy - 36.0f, 26.0f, 74.0f, 12.0f);
-            g.setColour(juce::Colours::white.withAlpha(0.07f)); g.fillPath(glass);
-            g.setColour(juce::Colours::white.withAlpha(0.28f)); g.strokePath(glass, juce::PathStrokeType(1.0f));
-            g.setColour(col(p.outline).brighter(0.1f)); g.fillRect(cx - 7.0f, cy - 18.0f, 14.0f, 40.0f);
-            g.setColour(col(p.amber).withAlpha(0.45f + 0.55f * drive_)); g.fillRoundedRectangle(cx - 2.0f, cy - 22.0f, 4.0f, 48.0f, 2.0f);
-        }
-        g.setColour(juce::Colours::black.withAlpha(0.35f));
-        for (float x = grille.getX(); x < grille.getRight(); x += 5.0f) g.drawVerticalLine(juce::roundToInt(x), grille.getY(), grille.getBottom());
-        g.setColour(accent.withAlpha(0.05f));
-        for (float y = grille.getY(); y < grille.getBottom(); y += 5.0f) g.drawHorizontalLine(juce::roundToInt(y), grille.getX(), grille.getRight());
-    }
     const auto& n = amp::kHeadNames[static_cast<size_t>(head)];
-    auto text = grille.reduced(24.0f, 14.0f).withTrimmedRight(250.0f).toNearestInt();
-    g.setColour(accent); g.setFont(juce::FontOptions(34.0f, juce::Font::bold));
-    g.drawText(n.make, text.removeFromTop(38), juce::Justification::centredLeft);
-    g.setColour(col(p.text)); g.setFont(juce::FontOptions(21.0f));
-    g.drawText(n.model, text.removeFromTop(27), juce::Justification::centredLeft);
-    g.setColour(col(p.textDim)); g.setFont(juce::FontOptions(12.5f));
-    g.drawText(juce::String("Circuit model: ") + modelOf(head).archetype, text.removeFromTop(20), juce::Justification::centredLeft);
-
-    g.setGradientFill(juce::ColourGradient(col(p.surfaceRaised), 0, inner.getY(), col(p.surface), 0, inner.getBottom(), false));
-    g.fillRoundedRectangle(inner, 6.0f);
-    g.setColour(accent.withAlpha(0.35f)); g.drawRoundedRectangle(inner.reduced(0.5f), 6.0f, 1.0f);
+    paintAmpHead(g, lnf_, r, { n.make, n.model, modelOf(head).archetype, tint(head) }, drive_);
 }
 
 void AmpEditor::paintContent(juce::Graphics& g) {
