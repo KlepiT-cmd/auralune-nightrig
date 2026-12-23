@@ -15,6 +15,9 @@ struct ProcessContext {
     const float* const* sidechain = nullptr;
     int numSidechainChannels = 0;
     bool offline = false;     // host offline bounce
+    double bpm = 0.0;         // host tempo; 0 = unknown
+    double beat = 0.0;        // song position of the first sample in quarter notes
+    bool playing = false;     // the transport runs and beat is valid
 };
 
 /** Every Nightrig effect/instrument implements this interface in the shared

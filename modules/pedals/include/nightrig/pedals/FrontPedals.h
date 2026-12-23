@@ -12,8 +12,9 @@ class Compressor {
 public:
     void prepare(double sampleRate) noexcept;
     void reset(bool on) noexcept;
-    /** sustain and level: 0..10; level 5 = unity. */
-    void process(double* x, int n, bool on, double sustain, double level) noexcept;
+    /** sustain and level: 0..10; level 5 = unity. key: detector input, e.g. the louder of two linked
+        channels; nullptr = x itself. */
+    void process(double* x, int n, bool on, double sustain, double level, const double* key = nullptr) noexcept;
 private:
     LinearSmoother mix_, level_, sustain_;
     double attack_ = 0.0, release_ = 0.0, env_ = 0.0;
@@ -25,7 +26,8 @@ class Wah {
 public:
     void prepare(double sampleRate) noexcept;
     void reset(bool on) noexcept;
-    void process(double* x, int n, bool on, bool manual, double position, double sensitivity) noexcept;
+    /** key: detector input for linked channels; nullptr = x itself. */
+    void process(double* x, int n, bool on, bool manual, double position, double sensitivity, const double* key = nullptr) noexcept;
 private:
     LinearSmoother mix_;
     double sr_ = 48000.0, attack_ = 0.0, release_ = 0.0, glide_ = 0.0;
@@ -48,6 +50,7 @@ struct DriveModel {
     double bellHz, bellDb;       // fixed mid voicing
     double toneDark, toneBright; // range of the tone low-pass (Hz)
     double trimDb;               // Level 5 = as loud as the guitar at Drive 5 (the boost adds its gain on top)
+    double hold = 0.0;           // share of a Drive change taken back by the output level, so loudness stays put
 };
 const std::array<DriveModel, kNumDrives>& driveModels() noexcept;
 
@@ -55,6 +58,8 @@ const std::array<DriveModel, kNumDrives>& driveModels() noexcept;
     oversampled rate (inside the amplifier's oversampled section). */
 class DrivePedal {
 public:
+    /** The table must outlive the pedal; the default is the guitar set. */
+    explicit DrivePedal(const DriveModel* models = driveModels().data(), int count = kNumDrives) noexcept : models_(models), count_(count) {}
     void setSampleRate(double fs) noexcept;       // clears state
     void reset(bool on, int type) noexcept;
     /** drive, tone, level: 0..10. A type change fades through the dry signal. */
@@ -68,6 +73,8 @@ private:
     };
     void select(int type) noexcept;
     void clear() noexcept;
+    const DriveModel* models_;
+    int count_;
     double fs_ = 384000.0;
     int type_ = 0;
     bool snap_ = true;

@@ -1,7 +1,7 @@
 // nightrig-render: deterministic offline render of any Nightrig module.
 //   nightrig-render --module nightrig.eq --in in.wav --out out.wav
 //                   [--state preset.nrpreset] [--set b3.on=1 --set b3.gain=6]
-//                   [--block 512] [--hash] [--list] [--params]
+//                   [--block 512] [--bpm 110] [--hash] [--list] [--params]
 #include <algorithm>
 #include "Wav.h"
 #include "nightrig/core/Version.h"
@@ -23,6 +23,7 @@ static int usage() {
               "  --state <file>      load a NIGHTRIG-STATE preset\n"
               "  --set id=value      set a parameter (repeatable)\n"
               "  --block <n>         host block size (default 512)\n"
+              "  --bpm <tempo>       host tempo; the song starts at the first sample\n"
               "  --hash              print FNV-1a hash of the output (golden renders)\n"
               "  --list              list modules   --params  list parameters\n"
               "  --save-state <file> write the resulting state");
@@ -33,6 +34,7 @@ int main(int argc, char** argv) {
     std::string moduleId = "nightrig.eq", in, out, stateFile, saveState;
     std::vector<std::string> sets;
     int block = 512;
+    double bpm = 0.0;
     bool hash = false, list = false, listParams = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -44,6 +46,7 @@ int main(int argc, char** argv) {
         else if (a == "--save-state") saveState = next();
         else if (a == "--set") sets.push_back(next());
         else if (a == "--block") block = std::max(1, std::atoi(next().c_str()));
+        else if (a == "--bpm") bpm = std::atof(next().c_str());
         else if (a == "--hash") hash = true;
         else if (a == "--list") list = true;
         else if (a == "--params") listParams = true;
@@ -93,6 +96,7 @@ int main(int argc, char** argv) {
         module->updateNonRealtime(); // deterministic: same call pattern every run
         for (int c = 0; c < nch; ++c) ptrs[static_cast<size_t>(c)] = wav.channels[static_cast<size_t>(c)].data() + pos;
         ProcessContext ctx; ctx.channels = ptrs.data(); ctx.numChannels = nch; ctx.numSamples = n; ctx.offline = true;
+        ctx.bpm = bpm; ctx.beat = pos * bpm / (60.0 * wav.sampleRate); ctx.playing = bpm > 0.0;
         module->process(ctx);
     }
     for (auto& c : wav.channels) c.erase(c.begin(), c.begin() + latency);

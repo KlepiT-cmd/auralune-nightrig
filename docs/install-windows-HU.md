@@ -1,13 +1,14 @@
 # Nightrig – Windows telepítés és saját fordítás
 
-A csomagban két plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák) és a **Nightrig EQ**.
+A csomagban három plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák), a **Nightrig Keys FX** (effektek zongorához,
+elektromos zongorához, orgonához, clavhoz, szintihez) és a **Nightrig EQ**.
 
 ## A) Kész csomag telepítése (GitHub Actions-ből letöltött zip)
 
 A zipben ez van:
 
-- `Nightrig Amp.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
-- `Nightrig Amp.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
+- `Nightrig Amp.vst3`, `Nightrig Keys FX.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
+- `Nightrig Amp.exe`, `Nightrig Keys FX.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
 - `*.clap` – CLAP pluginok (ha a DAW-od ismeri, pl. Bitwig, Reaper)
 - `presets` – gyári presetek, a plugin *Load* gombjával tölthetők be
 
@@ -21,7 +22,7 @@ A zipben ez van:
    - **Ableton Live**: Settings → Plug-ins → *VST3 Plug-In System Folders* bekapcsolva → *Rescan*.
    - **FL Studio**: Options → Manage plugins → *Find plugins*.
    - **Cubase / Studio One**: magától megtalálja indításkor.
-5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp** és **Nightrig EQ**.
+5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp**, **Nightrig Keys FX** és **Nightrig EQ**.
 
 Az önálló `.exe`-t elég dupla kattintással indítani. Első indításkor az *Options / Audio settings*
 menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
@@ -34,6 +35,13 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
   vedd ki a pipát a *Mute audio input* elől (fejhallgatóval próbáld, hogy ne gerjedjen).
 - Úgy állítsd be a hangkártya gainjét, hogy erős pengetésnél a bemeneti mérő nagyjából a kétharmadáig menjen.
 - Késleltetés ellen ASIO illesztőt és 64–128 mintás puffert válassz.
+
+### Billentyűs hangszer a Nightrig Keys FX-be
+
+- Ez effekt, nem hangszer: a zongora-, orgona- vagy szintisávra tedd, a hangszerplugin **után**.
+- Felül válaszd ki, milyen hangszer szól a sávon. A kártya beállítja a hozzá illő hangzást; utána bármit átállíthatsz.
+- Az orgona forgóhangszórójának sebessége a *Rotary Speaker* részen vált (Brake / Slow / Fast), és a DAW-ban automatizálható.
+- A *Factory sounds* listában kész hangzások vannak. A vonós vagy szinti réteg (*Layer*) a játékodat követi, a szaggatás (*Chop*) a DAW tempóját.
 
 **Windows SmartScreen** figyelmeztethet, mert a fájl nincs aláírva: *További információ → Futtatás mindenképp*.
 
@@ -54,7 +62,7 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 
    Az első futás letölti a JUCE-t (internet kell), ez pár perc. A fordítás 5–15 perc.
 5. A kész fájlok itt lesznek:
-   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigEQ_artefacts`)
+   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigKeysFX_artefacts`, `NightrigEQ_artefacts`)
    - `...\Release\Standalone\Nightrig Amp.exe`
    - `...\Release\CLAP\Nightrig Amp.clap`
 6. Telepítés: lásd fent az A) rész 2–5. lépését.

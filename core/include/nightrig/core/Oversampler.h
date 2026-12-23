@@ -1,8 +1,12 @@
 #pragma once
+#include "Platform.h"
 #include <array>
 #include <vector>
 
 namespace nightrig {
+
+/** Base-rate multiple for a quality mode; lower at high sample rates. */
+int oversamplingFactor(QualityMode q, double sampleRate) noexcept;
 
 /** Mono 2x/4x/8x/16x oversampler: cascaded linear-phase half-band FIRs.
     The round trip delay is padded to a whole number of base-rate samples and
