@@ -24,6 +24,7 @@ TEST("shared: a bad song position or tempo does no lasting harm (NR2-01)") {
     const auto run = [](const char* id, int type, const Bad* bad) {
         auto m = createModule(std::string("nightrig.") + id); allOff(*m);
         for (const char* s : { "chop.on", "delay.on", "reverb.on" }) setParam(*m, s, 1);
+        if (m->params().indexOf("delay.sync") >= 0) setParam(*m, "delay.sync", 1);
         setParam(*m, "chop.type", static_cast<float>(type)); setParam(*m, "delay.mix", 4); setParam(*m, "reverb.mix", 4);
         m->prepare(kFs, 480, 2);
         auto b = sine(2, 3 * 48000, 440, kFs);
@@ -37,7 +38,7 @@ TEST("shared: a bad song position or tempo does no lasting harm (NR2-01)") {
         for (float v : b[0]) if (!std::isfinite(v)) return -1.0;
         return rms(b[0], 2 * 48000, 3 * 48000);
     };
-    const Bad cases[] = { { 120, nan }, { 120, inf }, { 120, -inf }, { 120, 1e300 }, { 120, 1e18 }, { nan, 0 }, { inf, 2 }, { nan, nan }, { -5, 2 } };
+    const Bad cases[] = { { 120, nan }, { 120, inf }, { 120, -inf }, { 120, 1e300 }, { 120, 1e18 }, { nan, 0 }, { inf, 2 }, { nan, nan }, { -5, 2 }, { 1e-307, 2 } };
     for (const char* id : kEffects) for (int type = 0; type < 4; ++type) {
         const double clean = run(id, type, nullptr);
         CHECK(clean > 0.01);
