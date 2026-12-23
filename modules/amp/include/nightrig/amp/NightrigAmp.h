@@ -20,8 +20,7 @@ namespace nightrig::amp {
 constexpr int kCabBlock = 128;
 constexpr int kControlInterval = 32;         // pots are re-evaluated this often (samples)
 
-/** Base-rate multiple for a quality mode; lower at high sample rates. */
-int oversamplingFactor(QualityMode q, double sampleRate) noexcept;
+using nightrig::oversamplingFactor;
 
 class NightrigAmp final : public Module {
 public:

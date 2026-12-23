@@ -24,7 +24,7 @@ private:
     int mask_ = 3, pos_ = 0, cleared_ = 0;
 };
 
-enum class ModType : int { Chorus = 0, Flanger, Phaser, Tremolo, kCount };
+enum class ModType : int { Chorus = 0, Flanger, Phaser, Tremolo, StereoTremolo, ScannerVibrato, kCount };
 
 class Modulation {
 public:

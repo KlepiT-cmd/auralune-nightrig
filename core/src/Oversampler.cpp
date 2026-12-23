@@ -5,6 +5,12 @@
 
 namespace nightrig {
 
+int oversamplingFactor(QualityMode q, double sampleRate) noexcept {
+    int f = q == QualityMode::Eco ? 4 : q == QualityMode::Ultra ? 16 : 8;
+    for (double r = sampleRate; r > 50000.0 && f > 2; r *= 0.5) f /= 2;
+    return f;
+}
+
 // Filter lengths (4m - 1). Later stages have a wider transition band.
 static constexpr int kLengths[Oversampler::kMaxStages] = { 63, 23, 19, 15 };
 

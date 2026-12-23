@@ -84,7 +84,9 @@ void Modulation::process(float* const* ch, int nch, int n, bool on, int type, do
             const double x = ch[c][i];
             double y = x;
             // Quarter-cycle offset between the sides: wide, and still fine in mono.
-            const double lfo = std::sin(kTwoPi * (phase_ + (kind == ModType::Tremolo ? 0.0 : 0.25 * c)));
+            // The stereo tremolo swings from side to side; tremolo and scanner move both sides together.
+            const double offset = kind == ModType::Tremolo || kind == ModType::ScannerVibrato ? 0.0 : kind == ModType::StereoTremolo ? 0.5 : 0.25;
+            const double lfo = std::sin(kTwoPi * (phase_ + offset * c));
             switch (kind) {
                 case ModType::Chorus: {
                     line.push(static_cast<float>(x));
@@ -110,6 +112,13 @@ void Modulation::process(float* const* ch, int nch, int n, bool on, int type, do
                     y = (x + m * v) / (1.0 + 0.4 * m);
                     break;
                 }
+                case ModType::ScannerVibrato: { // half mix = chorus-vibrato, full mix = vibrato only
+                    line.push(static_cast<float>(x));
+                    const double wet = line.read((0.0012 + 0.0009 * d * lfo) * sr_);
+                    y = x + m * (wet - x);
+                    break;
+                }
+                case ModType::StereoTremolo:
                 case ModType::Tremolo:
                 default: y = x * (1.0 - m * d * (0.5 + 0.5 * lfo)); break;
             }

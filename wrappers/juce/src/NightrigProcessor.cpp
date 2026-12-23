@@ -1,6 +1,7 @@
 #include "NightrigProcessor.h"
 #include "AmpEditor.h"
 #include "EqEditor.h"
+#include "KeysEditor.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
@@ -126,6 +127,11 @@ void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     ctx.numChannels = main.getNumChannels();
     ctx.numSamples = buffer.getNumSamples();
     ctx.offline = isNonRealtime();
+    if (auto* playHead = getPlayHead()) if (const auto now = playHead->getPosition()) {
+        ctx.bpm = now->getBpm().orFallback(0.0);
+        ctx.beat = now->getPpqPosition().orFallback(0.0);
+        ctx.playing = now->getIsPlaying() && now->getPpqPosition().hasValue();
+    }
     if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled()) {
         auto sc = getBusBuffer(buffer, true, 1);
         ctx.sidechain = sc.getArrayOfReadPointers();
@@ -262,6 +268,7 @@ bool NightrigProcessor::loadIrUndoable(const juce::File& file) {
 juce::AudioProcessorEditor* NightrigProcessor::createEditor() {
     if (dynamic_cast<amp::NightrigAmp*>(module_.get()) != nullptr) return new AmpEditor(*this);
     if (dynamic_cast<eq::NightrigEq*>(module_.get()) != nullptr) return new EqEditor(*this);
+    if (dynamic_cast<keysfx::NightrigKeysFx*>(module_.get()) != nullptr) return new KeysEditor(*this);
     return new juce::GenericAudioProcessorEditor(*this);
 }
 
