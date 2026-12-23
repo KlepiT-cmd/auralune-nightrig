@@ -48,7 +48,7 @@ public:
 
 private:
     struct Index {
-        int instrument, inGain, outGain, quality, bypass, delta, match, compOn, compSustain, compLevel, swellOn, swellTime, swellMix,
+        int instrument, inGain, outGain, quality, bypass, delta, match, compOn, compSustain, compLevel, compMix, swellOn, swellTime, swellMix,
             bodyOn, bodyType, bodySize, bodyRing, bodyMix, muteOn, muteType, muteClose, muteMotion, muteLevel,
             driveOn, driveType, driveGain, driveTone, driveLevel, driveMix, harmonyOn, harmonyType, harmonyDetune, harmonyTone, harmonyLevel, harmonyDirect,
             stringsOn, stringsType, stringsKey, stringsDecay, stringsTone, stringsLevel, ensembleOn, ensembleType, ensemblePlayers, ensembleDetune, ensembleWidth, ensembleMix,
@@ -65,7 +65,7 @@ private:
     double sr_ = 48000.0;
     int maxBlock_ = 0, channels_ = 0;
 
-    LinearSmoother inGain_, outGain_;
+    LinearSmoother inGain_, outGain_, compMix_;
     AcousticVoice voice_;
     std::array<pedals::Compressor, 2> comp_;
     Swell swell_;

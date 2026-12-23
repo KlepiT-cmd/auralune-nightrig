@@ -2,9 +2,9 @@
 
 Automated: `ctest` (`acousticfx`, `golden`, `params`, `state`, `realtime`), the wrapper tests and pluginval strictness 8.
 
-Manual, on the owner's Windows machine (no Windows host or recorded instruments are available to the agents):
+Manual, on the owner's Windows machine (no Windows host is available to the agents):
 1. DAW: put it on an instrument track, click through the sixteen instruments while playing. Expect no clicks.
-2. Acoustic guitar from a pickup: Steel Guitar, Body Mix 0 to 10. Expect less "plastic" and more wood; note the best value.
+2. Acoustic guitar with a microphone: "Studio Steel", then "Boomy Mic Cleanup": still boomy, or too thin? From a pickup: "Dry Pickup Rescue", Body Mix 0 to 10. Expect less "plastic" and more wood; note the best value.
 3. Strummed chords with "Twelve String Strum": is it clean, or does it warble?
 4. Solo violin or cello: Tame against bow noise, then String Section. Does one player sound like a section?
 5. Trumpet or trombone: every mute; "Talking Plunger" opens with louder notes.

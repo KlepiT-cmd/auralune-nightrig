@@ -147,6 +147,16 @@ TEST("acousticfx: Tame takes squeaks and breath down and leaves the notes alone"
     CHECK_NEAR(db(rms(clean[0], 24000, 90000) / rms(note.audio, 24000, 90000)), 0.0, 0.3);
 }
 
+TEST("acousticfx: Compressor Mix blends the untouched playing back in") {
+    const auto in = strum(), off = run({}, in);
+    const auto mixed = [&](float mix) { return run({ { "comp.on", 1 }, { "comp.sustain", 4 }, { "comp.mix", mix } }, in); };
+    const auto full = mixed(10), half = mixed(5);
+    CHECK(loudness(minus(mixed(0), off)) < -120.0);
+    Buffer middle = off; for (size_t c = 0; c < 2; ++c) for (size_t i = 0; i < middle[c].size(); ++i) middle[c][i] = 0.5f * (off[c][i] + full[c][i]);
+    CHECK(loudness(minus(half, middle)) < -100.0);
+    CHECK(loudness(minus(full, off)) > -40.0);
+}
+
 TEST("acousticfx: the swell hides the pick and lets the note rise") {
     Player p(3.0); p.pluck(0.5, 220, 0.3, 3.0); p.pluck(1.75, 330, 0.3, 3.0);
     const Buffer in = { p.audio };
@@ -300,6 +310,7 @@ TEST("acousticfx: every switch, type and knob change is click-free") {
     knob("harmony.level", 0, 10, "harmony.on"); knob("harmony.direct", 0, 10, "harmony.on"); knob("harmony.tone", 2, 8, "harmony.on");
     knob("strings.level", 0, 10, "strings.on"); knob("strings.decay", 1, 6, "strings.on"); knob("strings.tone", 2, 8, "strings.on");
     knob("ensemble.mix", 0, 10, "ensemble.on"); knob("ensemble.width", 0, 10, "ensemble.on"); knob("ensemble.detune", 0, 10, "ensemble.on");
+    knob("comp.mix", 0, 10, "comp.on");
     const size_t firstSoft = hard.size();
     hard.insert(hard.end(), soft.begin(), soft.end());
     for (int block : { 64, 2048 }) for (size_t k = 0; k < hard.size(); ++k) {
@@ -421,7 +432,7 @@ TEST("golden: acoustic fx reference renders match stored fingerprints") {
         for (auto& ch : b) for (size_t w = 0; w + 2048 <= ch.size(); w += 2048) now[name].push_back(rms(ch, w, w + 2048));
     };
     for (int k = 0; k < kNumInstruments; ++k) add("instrument" + std::to_string(k), k, {});
-    for (int t = 0; t < kNumBodies; ++t) add("body" + std::to_string(t), 0, { { "body.type", static_cast<float>(t) }, { "body.mix", 8 } });
+    for (int t = 0; t < kNumBodies; ++t) add("body" + std::to_string(t), 0, { { "body.on", 1 }, { "body.type", static_cast<float>(t) }, { "body.mix", 8 } });
     for (int t = 0; t < kNumMutes; ++t) add("mute" + std::to_string(t), 8, { { "mute.on", 1 }, { "mute.type", static_cast<float>(t) }, { "mute.motion", 4 } });
     for (int t = 0; t < kNumAcousticDrives; ++t) add("drive" + std::to_string(t), 11, { { "drive.type", static_cast<float>(t) }, { "drive.gain", 6 } });
     for (int t = 0; t < 6; ++t) add("harmony" + std::to_string(t), 0, { { "harmony.on", 1 }, { "harmony.type", static_cast<float>(t) } });

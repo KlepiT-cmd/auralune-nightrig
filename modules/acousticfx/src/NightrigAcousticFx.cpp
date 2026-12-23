@@ -31,7 +31,7 @@ static std::vector<ParamSpec> neutralSpecs() {
     knob("voice.attack", 23, "Attack", 5.0f); knob("voice.tame", 24, "Tame Noise", 0.0f); knob("voice.width", 25, "Width", 5.0f);
     range("in.gain", 50, "Input Trim", -24.0f, 24.0f, 0.0f, "dB", false);
     range("out.gain", 70, "Output Gain", -24.0f, 24.0f, 0.0f, "dB", false);
-    on("comp.on", 100, "Compressor On"); knob("comp.sustain", 101, "Compressor Sustain", 3.0f); knob("comp.level", 102, "Compressor Level", 5.0f);
+    on("comp.on", 100, "Compressor On"); knob("comp.sustain", 101, "Compressor Sustain", 3.0f); knob("comp.level", 102, "Compressor Level", 5.0f); knob("comp.mix", 103, "Compressor Mix", 10.0f);
     on("swell.on", 110, "Swell On"); range("swell.time", 111, "Swell Time", 20.0f, 2000.0f, 250.0f, "ms", true); knob("swell.mix", 112, "Swell Mix", 10.0f);
     on("body.on", 120, "Body On"); pick("body.type", 121, "Body Type", bodies, 0);
     knob("body.size", 122, "Body Size", 5.0f); knob("body.ring", 123, "Body Ring", 5.0f); knob("body.mix", 124, "Body Mix", 5.0f);
@@ -86,7 +86,7 @@ NightrigAcousticFx::NightrigAcousticFx() : params_(makeSpecs()), drive_(acoustic
     idx_.instrument = at("instrument.type"); idx_.inGain = at("in.gain"); idx_.outGain = at("out.gain");
     idx_.quality = at("quality"); idx_.bypass = at("bypass"); idx_.delta = at("delta"); idx_.match = at("match");
     for (int k = 0; k < kNumVoiceKnobs; ++k) idx_.voice[static_cast<size_t>(k)] = at(kVoiceIds[k]);
-    idx_.compOn = at("comp.on"); idx_.compSustain = at("comp.sustain"); idx_.compLevel = at("comp.level"); idx_.swellOn = at("swell.on"); idx_.swellTime = at("swell.time");
+    idx_.compOn = at("comp.on"); idx_.compSustain = at("comp.sustain"); idx_.compLevel = at("comp.level"); idx_.compMix = at("comp.mix"); idx_.swellOn = at("swell.on"); idx_.swellTime = at("swell.time");
     idx_.swellMix = at("swell.mix"); idx_.bodyOn = at("body.on"); idx_.bodyType = at("body.type"); idx_.bodySize = at("body.size"); idx_.bodyRing = at("body.ring");
     idx_.bodyMix = at("body.mix"); idx_.muteOn = at("mute.on"); idx_.muteType = at("mute.type"); idx_.muteClose = at("mute.close"); idx_.muteMotion = at("mute.motion");
     idx_.muteLevel = at("mute.level"); idx_.driveOn = at("drive.on"); idx_.driveType = at("drive.type"); idx_.driveGain = at("drive.gain"); idx_.driveTone = at("drive.tone");
@@ -130,7 +130,7 @@ void NightrigAcousticFx::prepare(double sampleRate, int maxBlockSize, int numCha
     sr_ = sampleRate;
     maxBlock_ = std::max(1, maxBlockSize);
     channels_ = std::clamp(numChannels, 1, 2);
-    for (auto* s : { &inGain_, &outGain_ }) s->prepare(sr_, 0.030);
+    for (auto* s : { &inGain_, &outGain_, &compMix_ }) s->prepare(sr_, 0.030);
     for (auto& c : comp_) c.prepare(sr_);
     voice_.prepare(sr_); swell_.prepare(sr_); body_.prepare(sr_); mute_.prepare(sr_); drive_.prepare(sr_);
     harmony_.prepare(sr_); strings_.prepare(sr_); ensemble_.prepare(sr_); mod_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
@@ -143,6 +143,7 @@ void NightrigAcousticFx::reset() noexcept {
     const auto type = [this](int i) { return params_.getInt(i); };
     inGain_.setImmediate(dbToGain(params_.get(idx_.inGain)));
     outGain_.setImmediate(dbToGain(params_.get(idx_.outGain)));
+    compMix_.setImmediate(params_.get(idx_.compMix) * 0.1f);
     voice_.reset();
     for (auto& c : comp_) c.reset(on(idx_.compOn));
     swell_.reset(on(idx_.swellOn));
@@ -196,7 +197,13 @@ void NightrigAcousticFx::processChunk(float* const* ch, int nch, int n, double b
     }
     voice_.process(x, nch, n, type(idx_.instrument), { p(idx_.voice[0]), p(idx_.voice[1]), p(idx_.voice[2]), p(idx_.voice[3]), p(idx_.voice[4]), p(idx_.voice[5]) });
     for (int i = 0; i < n; ++i) key[static_cast<size_t>(i)] = nch > 1 ? std::max(std::fabs(x[0][i]), std::fabs(x[1][i])) : x[0][i]; // one gain for both sides
+    const auto played = buffer; // Mix blends the untouched playing back in
     for (int c = 0; c < nch; ++c) comp_[static_cast<size_t>(c)].process(x[c], n, on(idx_.compOn), p(idx_.compSustain), p(idx_.compLevel), key.data());
+    compMix_.setTarget(params_.get(idx_.compMix) * 0.1f);
+    for (int i = 0; i < n; ++i) {
+        const double dry = 1.0 - static_cast<double>(compMix_.next());
+        if (dry > 0.0) for (int c = 0; c < nch; ++c) x[c][i] += dry * (played[static_cast<size_t>(c)][static_cast<size_t>(i)] - x[c][i]);
+    }
     swell_.process(x, nch, n, on(idx_.swellOn), p(idx_.swellTime), p(idx_.swellMix) * 0.1);
     body_.process(x, nch, n, on(idx_.bodyOn), type(idx_.bodyType), p(idx_.bodySize), p(idx_.bodyRing), p(idx_.bodyMix) * 0.1);
     mute_.process(x, nch, n, on(idx_.muteOn), type(idx_.muteType), p(idx_.muteClose) * 0.1, p(idx_.muteMotion) * 0.1, p(idx_.muteLevel));

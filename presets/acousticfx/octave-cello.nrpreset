@@ -18,6 +18,7 @@ out.gain=0
 comp.on=1
 comp.sustain=2
 comp.level=6.30000019
+comp.mix=10
 swell.on=0
 swell.time=250
 swell.mix=10

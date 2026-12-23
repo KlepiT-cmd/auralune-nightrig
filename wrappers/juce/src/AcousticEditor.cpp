@@ -180,7 +180,7 @@ AcousticEditor::AcousticEditor(NightrigProcessor& p)
         effects_.push_back(std::make_unique<PedalPanel>(p, lnf_, name, on, type, k, col(accent)));
         content_.addAndMakeVisible(*effects_.back());
     };
-    effect("Compressor", "comp.on", nullptr, { { "comp.sustain", "Sustain" }, { "comp.level", "Level" } }, 0xFF8FB8DEu);
+    effect("Compressor", "comp.on", nullptr, { { "comp.sustain", "Sustain" }, { "comp.level", "Level" }, { "comp.mix", "Mix" } }, 0xFF8FB8DEu);
     effect("Swell", "swell.on", nullptr, { { "swell.time", "Time" }, { "swell.mix", "Mix" } }, 0xFFA7C957u);
     effect("Body", "body.on", "body.type", { { "body.size", "Size" }, { "body.ring", "Ring" }, { "body.mix", "Mix" } }, 0xFFE0A458u);
     effect("Mute", "mute.on", "mute.type", { { "mute.close", "Close" }, { "mute.motion", "Motion" }, { "mute.level", "Level" } }, 0xFFF0CF65u);

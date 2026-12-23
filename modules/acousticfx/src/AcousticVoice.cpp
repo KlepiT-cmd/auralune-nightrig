@@ -15,8 +15,8 @@ const std::array<InstrumentModel, kNumInstruments>& instruments() noexcept {
     // mute.type: 0 Straight, 1 Cup, 2 Stem, 3 Bucket, 4 Plunger, 5 Sordino, 6 Practice
     // reverb.type: 0 Spring, 1 Room, 2 Plate, 3 Hall
     static const std::array<InstrumentModel, kNumInstruments> models = { {
-        { "Steel Guitar", "Wood back in a dry pickup, clear strings", F::Plucked, 180, 3200, 8000, 3500,
-          { { "voice.warmth", 5.4f }, { "voice.presence", 5.5f }, { "voice.air", 5.8f }, { "voice.tame", 3.0f }, { "comp.on", 1 }, { "comp.sustain", 2.5f }, { "comp.level", 5.8f }, { "body.on", 1 }, { "body.type", 0 }, { "body.mix", 4.5f },
+        { "Steel Guitar", "Close mic, less boom, clear strings", F::Plucked, 180, 3200, 8000, 3500,
+          { { "voice.warmth", 4.0f }, { "voice.presence", 6.0f }, { "voice.air", 6.2f }, { "voice.tame", 4.0f }, { "comp.on", 1 }, { "comp.sustain", 1.0f }, { "comp.level", 5.8f }, { "comp.mix", 5.0f }, { "body.type", 0 }, { "body.mix", 4.5f },
             { "harmony.type", 3 }, { "harmony.level", 3.5f }, { "reverb.on", 1 }, { "reverb.type", 2 }, { "reverb.decay", 1.6f }, { "reverb.mix", 1.2f } } },
         { "Nylon Guitar", "Round and close, in a small hall", F::Plucked, 160, 2200, 7000, 3000,
           { { "voice.warmth", 5.8f }, { "voice.attack", 4.6f }, { "voice.tame", 4.0f }, { "body.on", 1 }, { "body.type", 1 }, { "body.mix", 4.0f }, { "strings.type", 1 }, { "strings.key", 4 },

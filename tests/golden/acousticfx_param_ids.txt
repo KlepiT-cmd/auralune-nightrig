@@ -15,6 +15,7 @@ out.gain 70
 comp.on 100
 comp.sustain 101
 comp.level 102
+comp.mix 103
 swell.on 110
 swell.time 111
 swell.mix 112

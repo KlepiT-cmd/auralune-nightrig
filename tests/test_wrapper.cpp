@@ -142,7 +142,7 @@ TEST("wrapper: choosing an instrument and an acoustic preset are one undo step e
         return nullptr;
     };
     auto* sounds = find(*ed); REQUIRE(sounds != nullptr);
-    CHECK(sounds->getNumItems() == 36);
+    CHECK(sounds->getNumItems() == 38);
     int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Talking Plunger") index = i;
     REQUIRE(index >= 0);
     sounds->setSelectedItemIndex(index, juce::sendNotificationSync);

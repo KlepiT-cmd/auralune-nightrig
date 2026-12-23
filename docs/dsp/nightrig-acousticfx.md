@@ -9,7 +9,8 @@ trim → **voice** (warmth, presence, air, tame, attack, width) → compressor �
 With everything off, Tame at 0 and the other voice knobs at 5, the output is the input, bit for bit, delayed by the reported latency
 (tested for every instrument and quality). A fresh plugin opens with the Steel Guitar sound, which is not neutral.
 
-All settings were tuned on synthesised test phrases, by measurement. No recorded instrument has been run through it yet.
+All settings were tuned by measurement, on synthesised test phrases. Only the steel guitar sounds were also refined on a recorded
+instrument, see below.
 
 ## Instruments
 `instruments()` in `AcousticVoice.cpp` holds the sixteen as data: where Warmth, Presence, Air and Tame work, and the effects that are
@@ -36,8 +37,19 @@ switched on when one is chosen.
   (on Key) or Chromatic. They are fed less when they get loud against the playing, so a held note cannot build up without end.
 - **Ensemble:** *Section* (2–8 players, each with its own timing, drift, vibrato, tone and seat), *Double* (two players) and *Musette*
   (two reeds, Detune × 25 cents above and below).
-- **Compressor, modulation, delay, reverb:** the shared ones, see `nightrig-pedals.md`. Delay Sync follows the host tempo (120 bpm
+- **Compressor, modulation, delay, reverb:** the shared ones, see `nightrig-pedals.md`. Compressor Mix blends the untouched playing back in. Delay Sync follows the host tempo (120 bpm
   without one).
+
+## Steel guitar on a real recording
+The owner supplied 40 s of a dry steel-string guitar, mono (that it was made with a microphone is the owner's word). The recording is not in the repository.
+
+- Its balance falls about 21 dB from 125–250 Hz to 1–2 kHz, so the old starter (more warmth, Body on) added boom to a sound that
+  already has a body. Body also made it less even: loudness range 2.5 → 3.4 LU. Steel Guitar now starts with Body off, less warmth and
+  more presence and air; Dry Pickup Rescue keeps the old idea for pickups.
+- The compressor at 5:1 flattened the playing (2.5 → 1.1 LU) and lifted the noise before the first note by 12 dB at Sustain 2.5.
+  Hence the new **Mix** knob; the starter uses Sustain 1, Mix 5: 2.1 LU and 5 dB for the whole sound.
+- Bowed Guitar Pad closed again at every strum before it had opened (range 10.7 LU); its swell is now 400 ms (6.9 LU).
+- New: *Boomy Mic Cleanup* and *Wide Strum Double*. The double loses about 4 dB below 125 Hz in this recording, against the rest.
 
 ## Gain staging
 Starter sounds are within ±3 dB of the input for the test phrases, factory presets within ±5 dB (both tested). Quieter tracks come out
