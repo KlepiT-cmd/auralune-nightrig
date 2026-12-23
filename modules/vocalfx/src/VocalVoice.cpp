@@ -106,7 +106,7 @@ void CleanUp::process(double* const* ch, int nch, int n, bool on, bool voiced, c
             z.q1 = thin * q + qb; z.q2 = thin * qb + ql;
             clean[c] = v; top[c] = v - hl; lean[c] = q;
             hiss = std::max(hiss, std::fabs(w)); full = std::max(full, std::fabs(v));
-            rumble = std::max(rumble, std::fabs(z.p2)); upper = std::max(upper, std::fabs(v - z.p2));
+            rumble = std::max(rumble, std::fabs(z.p2)); upper = std::max(upper, std::fabs(q));
         }
         sibilance_ += (hiss > sibilance_ ? quick : fall) * (hiss - sibilance_);
         body_ += (full > body_ ? quick : fall) * (full - body_);
@@ -117,10 +117,10 @@ void CleanUp::process(double* const* ch, int nch, int n, bool on, bool voiced, c
         // A sibilant is where the top holds most of the level, whatever the level is.
         const double wantEss = std::clamp((sibilance_ / (body_ + 1e-5) - 0.32) / 0.25, 0.0, 1.0);
         ess_ += (wantEss > ess_ ? quick : fall) * (wantEss - ess_);
-        const double wantPop = std::clamp((thump_ / (rest_ + 1e-4) - 0.9) / 0.6, 0.0, 1.0);
+        const double wantPop = std::clamp((thump_ / (rest_ + 1e-4) - 0.8) / 0.5, 0.0, 1.0);
         pop_ += (wantPop > pop_ ? quick : slow) * (wantPop - pop_);
         // A breath has no pitch for a while and lies well below the singing.
-        const bool breath = unvoiced_ > 0.045 * sr_ && level_ < 0.22 * loud_;
+        const bool breath = unvoiced_ > 0.045 * sr_ && level_ < (ess_ < 0.5 ? 0.22 : 0.16) * loud_; // a soft s is no breath
         breathDb_ += (breath ? glide : 4.0 * glide) * ((breath ? -24.0 * s.breath : 0.0) - breathDb_);
         if (!gated || level_ >= openAt) { open_ = true; hold_ = static_cast<int>(0.120 * sr_); }
         else if (level_ < 0.6 * openAt && hold_ > 0) --hold_;
@@ -128,7 +128,7 @@ void CleanUp::process(double* const* ch, int nch, int n, bool on, bool voiced, c
         gateDb_ += (open_ ? quick : back) * ((open_ ? 0.0 : -50.0) - gateDb_);
         const double t = mix_.next();
         if (t <= 0.0) continue;
-        const double wet = smooth(t), essCut = 0.94 * s.deEss * ess_, popCut = s.dePop * pop_, gain = dbToGain(breathDb_ + gateDb_);
+        const double wet = smooth(t), essCut = 0.94 * s.deEss * ess_, popCut = s.dePop * (2.0 - s.dePop) * pop_, gain = dbToGain(breathDb_ + gateDb_);
         for (int c = 0; c < nch; ++c) {
             const double y = gain * (clean[c] - essCut * top[c] - popCut * (clean[c] - lean[c]));
             ch[c][i] += wet * (y - ch[c][i]);
@@ -228,12 +228,12 @@ void Leveller::process(double* const* ch, int nch, int n, bool on, const Setting
         }
         power_ += average * (level * level - power_);
         peak_ = level > peak_ ? level : peak_ + peakDown * (level - peak_);
-        const double threshold = -14.0 - 2.4 * static_cast<double>(squash_.next()); // of the average level
+        const double threshold = -18.0 - 2.6 * static_cast<double>(squash_.next()); // of the average level
         const double wantSlow = 0.70 * over(10.0 * std::log10(power_ + 1e-12) - threshold, 10.0);
         slow_ += (wantSlow > slow_ ? slowUp : slowDown) * (wantSlow - slow_);
         const double wantFast = 0.80 * over(20.0 * std::log10(peak_ + 1e-7) - slow_ - (threshold + 9.0), 6.0);
         fast_ += (wantFast > fast_ ? fastUp : fastDown) * (wantFast - fast_);
-        const double makeup = 0.55 * (-14.0 - threshold);
+        const double makeup = 0.70 * (-18.0 - threshold);
         const double blend = static_cast<double>(mix_.next()), out = static_cast<double>(level_.next()), act = smooth(static_cast<double>(active_.next()));
         const double g = act > 0.0 ? 1.0 + act * ((1.0 + blend * (dbToGain(makeup - slow_ - fast_) - 1.0)) * out - 1.0) : 1.0;
         for (int c = 0; c < nch; ++c) ch[c][i] *= g;

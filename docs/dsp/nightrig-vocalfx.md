@@ -11,17 +11,20 @@ every voice and quality). A fresh plugin opens with the Lead Vocal sound, which 
 choosing a voice or a factory sound in the editor leaves them alone (loading a preset file sets them).
 
 Tuned by measurement on a synthesised singer; the pitch engine was also checked on one spoken sentence of the CMU ARCTIC corpus
-and on the same sentence re-sung with a vocoder. Neither is in the repository. No recorded singing has been run through it yet.
+and on the same sentence re-sung with a vocoder. Refined on 2026-12-23 on a dry recording of a male singer (2:14, mostly A♯2–A♯3), measured,
+not judged by ear. None of these recordings is in the repository.
 
 ## Pitch engine (`PitchEngine`)
 - **Tracker:** 65–1100 Hz, one reading every 4 ms. Normalised square difference of the newest 16 ms with the signal one period earlier,
   on a copy band-limited to 1.8 kHz. Short periods are measured over up to four of them. A strong second harmonic makes half the
-  period look good, so a shorter period only wins when it matches nearly as well as the best one.
+  period look good, so a shorter period only wins when it matches nearly as well as the best one. A leap needs two readings that agree;
+  a reading far above the usual pitch (an h that rings) has to last 100 ms before it counts.
 - **Tune:** the correction towards the nearest note of the scale, times Amount, smoothed with 0 (Speed 10) to 400 ms (Speed 0).
   A note is kept until another one is clearly nearer. After a pause a phrase starts uncorrected.
 - **Re-singing:** pitch-synchronous overlap-add (the textbook TD-PSOLA idea): grains of two periods, kept in phase by comparing
   waveforms, are laid down at the new pitch. Formants stay where they are; Formant resamples the grains (±12 st).
-  Consonants and breaths pass at their own pitch, sample for sample when nothing is shifted.
+  Consonants and breaths pass at their own pitch, sample for sample when nothing is shifted. Where the voice starts, the first pulse is put where it was sung, so an uncorrected voice
+  comes out nearly as it went in.
 - **Harmonies:** up to three more such singers, each on scale steps from the note that is sung, 4–13 ms later and a few cents off. They get
   the tone and the level rides of the lead but not its drive. In the chromatic scale the intervals are fixed (major third up, fifth, octave).
 
@@ -29,8 +32,8 @@ One voice at a time: choirs, reverb or music on the track confuse the tracker. K
 
 ## Other blocks
 - **Clean-up:** 12 dB/oct low cut; de-esser that compares the band above 5.2 kHz with the whole voice, so it works at any level; pop filter
-  that thins below 140 Hz while the low end outweighs the rest; Breath lowers what has no pitch for 45 ms and lies 13 dB below the
-  singing (up to 24 dB); gate with 120 ms hold, off at −80 dB.
+  that thins below 140 Hz while the low end outweighs the rest (at 5 it takes 75 % of it); Breath lowers what has no pitch for 45 ms and lies 13 dB below the
+  singing, 16 dB if it hisses like an s (up to 24 dB); gate with 120 ms hold, off at −80 dB.
 - **Compressor:** a slow stage follows the average level (about 3:1), a quick one catches peaks 9 dB above it (5:1). Automatic make-up.
 - **Robot:** 20-band vocoder, 100 Hz–9.5 kHz, with its own carrier on the sung note (Robot: a fixed A2). Consonants switch to noise.
 - **Double:** two or four copies, 13–34 ms late, wandering by up to 3.5 ms, without the range below 160 Hz; Slap is one at 95 ms.
@@ -49,6 +52,10 @@ harmonies add no latency; harmonies sound 20 ms after the lead when Tune is off.
 | Tracker against librosa pYIN, re-sung sentence | median 5 cents apart, 0.5 % of readings off by more than a semitone, no octave errors |
 | Tracker against librosa pYIN, spoken sentence | median 19 cents apart, 10 % off by more than a semitone, no octave errors; quiet word edges count as unpitched |
 | Re-sung sentence, distance from the scale | median 21 → 0.8 cents, 90 % 49 → 9 cents (Amount 10, Speed 10) |
+| Tracker against librosa pYIN, recorded singing | median 5 cents apart, 3 % off by more than a semitone |
+| Recorded singing, distance from the scale | median 39 → 1 cents, 90 % 81 → 29 cents (Amount 10, Speed 10) |
+| Recorded singing through Tune with Amount 0, difference from the original | median −15 dB per 20 ms, largest where words start and end |
+| The four hardest plosives in that recording, peak level below 120 Hz (De-Pop 5) | 8–13 dB lower |
 | Energy half way between the harmonics after shifting, steady vowel | −57 dB or better |
 
 ### Aliasing of the drive (1 kHz at −6 dBFS, Drive 5, 48 kHz)

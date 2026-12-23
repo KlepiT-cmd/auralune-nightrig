@@ -63,7 +63,8 @@ private:
     double fullPower_ = 0.0, lowPower_ = 0.0, powerRate_ = 0.0;
     double candidate_ = 0.0, last_ = 0.0;    // periods in slow samples
     double reach_ = 0.0;                     // how far back the last measurement looked
-    int missed_ = 0, silent_ = 0;
+    double usual_ = 0.0;                     // period this voice mostly has, in slow samples
+    int missed_ = 0, silent_ = 0, known_ = 0, lofty_ = 0; // readings: bridged, without pitch, behind usual_, far above it
     std::array<Entry, kHistory> history_{};
     int newest_ = 0;
 };

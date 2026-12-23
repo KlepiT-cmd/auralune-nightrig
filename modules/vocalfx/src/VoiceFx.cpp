@@ -25,7 +25,7 @@ void Harmonies::prepare(double sampleRate) noexcept {
 void Harmonies::reset(bool on) noexcept {
     active_.setImmediate(on ? 1.0f : 0.0f);
     for (auto& h : heads_) h.reset();
-    snap_ = true;
+    snap_ = true; ringing_ = 0;
 }
 
 bool Harmonies::process(const VoiceMemory& memory, const PitchTracker& tracker, double* const* out, int nch, int n, bool on, const Settings& s) noexcept {
@@ -35,7 +35,14 @@ bool Harmonies::process(const VoiceMemory& memory, const PitchTracker& tracker, 
     spread_.setTarget(static_cast<float>((steps[1] == 0 ? 0.5 : 0.9) * s.spread)); // a single singer stays nearer the middle
     for (size_t k = 0; k < steps.size(); ++k) gain_[k].setTarget(steps[k] != 0 ? 1.0f : 0.0f);
     if (snap_) { level_.setImmediate(level_.target()); spread_.setImmediate(spread_.target()); for (auto& g : gain_) g.setImmediate(g.target()); snap_ = false; }
-    if (!on && !active_.isSmoothing()) { for (auto& h : heads_) h.reset(); return false; }
+    if (!on && !active_.isSmoothing()) { // silent, but heard for a moment longer: the tone filters behind have to ring out
+        for (auto& h : heads_) h.reset();
+        if (ringing_ <= 0) return false;
+        ringing_ -= n;
+        for (int c = 0; c < nch; ++c) std::fill_n(out[c], n, 0.0);
+        return true;
+    }
+    ringing_ = static_cast<int>(0.050 * sr_);
 
     static constexpr double kLate[kSingers] = { 0.004, 0.009, 0.013 }, kCents[kSingers] = { 4.0, -5.0, 3.0 }, kSide[kSingers] = { -1.0, 1.0, 0.0 };
     std::array<std::array<double, kBlock>, kSingers> voice;

@@ -27,6 +27,7 @@ public:
 private:
     double sr_ = 48000.0;
     bool snap_ = true;
+    int ringing_ = 0; // samples
     std::array<PitchHead, kSingers> heads_;
     std::array<LinearSmoother, kSingers> gain_;
     LinearSmoother active_, level_, spread_;

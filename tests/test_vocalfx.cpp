@@ -445,6 +445,37 @@ TEST("vocalfx: the reported tail covers the ringing effects") {
     setParam(m, "delay.on", 1); setParam(m, "delay.sync", 1); setParam(m, "delay.feedback", 5); CHECK(m.tailSeconds() > idle + 4.0);
 }
 
+TEST("vocalfx: Tune with nothing to correct returns the voice where it was sung") {
+    Singer s(3.0); s.note(0.13, 0.7, 50.0, 0.4, 0, 0.3); s.ess(0.9, 0.1); s.note(1.05, 0.8, 57.0, 0.4, 1, 0.3); s.note(2.0, 0.8, 54.0, 0.4, 2, 0.3);
+    const auto out = run(s.audio, { { "tune.on", 1 }, { "tune.amount", 0 } });
+    const double apart = loudness(minus(out, s.audio)) - loudness(s.audio);
+    if (std::getenv("NIGHTRIG_PRINT") != nullptr) std::printf("    %.1f dB\n", apart);
+    CHECK_MSG(apart < -15.0, std::to_string(apart));
+}
+
+TEST("vocalfx: the tracker is not led astray by a ringing consonant or a doubled period") {
+    PitchTracker t; t.prepare(kFs);
+    double phase = 0.0, ring = 0.0; int high = 0, low = 0, readings = 0;
+    for (int i = 0; i < 96000; ++i) {
+        const double f = hertz(56.0), at = i / kFs; phase += f / kFs; ring += 1100.0 / kFs;
+        double x = 0.0; for (int h = 1; h <= 8; ++h) x += std::sin(kTwoPi * h * phase) / h;
+        if (at > 1.0 && at < 1.08) x = 0.5 * std::sin(kTwoPi * ring);                                     // an h that rings
+        if (at > 1.4 && at < 1.45) x *= 1.0 + 0.6 * std::sin(kPi * phase);                                // a creak: every other pulse is weaker
+        t.push(0.2 * x, i, {});
+        if (i < 9600 || i % 240 != 0) continue;
+        const auto& r = t.latest(); if (!r.voiced()) continue;
+        ++readings; high += r.note > 60.0 ? 1 : 0; low += at > 1.5 && r.note < 52.0 ? 1 : 0;
+    }
+    CHECK_MSG(readings > 300 && high == 0 && low == 0, std::to_string(readings) + " " + std::to_string(high) + " " + std::to_string(low));
+}
+
+TEST("vocalfx: the default De-Pop takes the force out of a hard plosive") {
+    Singer s(2.0); s.pop(0.5, 0.6); s.note(0.56, 1.0, 50.0, 0.15, 0, 0.0);
+    const auto out = run(s.audio, { { "clean.on", 1 }, { "clean.lowcut", 20 }, { "clean.deess", 0 }, { "clean.depop", 5 } });
+    const double less = db(rms(out[0], 24000, 27000) / rms(s.audio[0], 24000, 27000)), later = db(rms(out[0], 43200, 67200) / rms(s.audio[0], 43200, 67200));
+    CHECK_MSG(less < -8.0, std::to_string(less)); CHECK_NEAR(later, 0.0, 0.5);
+}
+
 TEST("vocalfx: rounding errors in the input do not change the sung voices") { // other compilers and processors round differently
     const auto in = phrase(1.0); auto nudged = in; uint32_t seed = 7919;
     for (auto& c : nudged) for (float& x : c) { seed = seed * 1664525u + 1013904223u; x *= 1.0f + static_cast<float>(static_cast<int>((seed >> 8) % 5) - 2) * 6e-8f; }

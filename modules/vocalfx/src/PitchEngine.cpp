@@ -85,9 +85,9 @@ void PitchTracker::reset() noexcept {
     for (auto& f : low_) f.reset();
     high_.reset();
     std::fill(slow_.begin(), slow_.end(), 0.0f);
-    phase_ = sinceListen_ = write_ = missed_ = newest_ = 0;
+    phase_ = sinceListen_ = write_ = missed_ = newest_ = known_ = lofty_ = 0;
     silent_ = 100;
-    fullPower_ = lowPower_ = candidate_ = last_ = reach_ = 0.0;
+    fullPower_ = lowPower_ = candidate_ = last_ = reach_ = usual_ = 0.0;
     history_.fill({});
 }
 
@@ -145,7 +145,12 @@ double PitchTracker::measure() noexcept {
     if (best < (last_ > 0.0 ? 0.55 : 0.70)) return 0.0;
     double found = 0.0;
     reach_ = 0.0;
-    for (size_t i = 0; i < count && found <= 0.0; ++i) if (last_ > 0.0 && 1.0 - humps[i].second < 0.05 + 1.5 * (1.0 - best) && std::fabs(humps[i].first / last_ - 1.0) < 0.12) found = humps[i].first;
+    // Stay with the last period, unless a shorter one fits as well as anything: then the last one was its double.
+    for (size_t i = 0; i < count && last_ > 0.0; ++i) {
+        const double misfit = 1.0 - humps[i].second;
+        if (misfit < 0.05 + 1.5 * (1.0 - best) && std::fabs(humps[i].first / last_ - 1.0) < 0.12) { found = humps[i].first; break; }
+        if (misfit < 0.004 + 1.1 * (1.0 - best)) break;
+    }
     for (size_t i = 0; i < count && found <= 0.0; ++i) if (1.0 - humps[i].second < 0.025 + 1.5 * (1.0 - best)) found = humps[i].first;
     // Short periods: measure over several of them for a finer reading.
     for (int k = 2; k <= 4; ++k) {
@@ -165,16 +170,18 @@ double PitchTracker::measure() noexcept {
 void PitchTracker::listen(std::int64_t index, const Settings& s) noexcept {
     const bool audible = lowPower_ > 1e-7 && lowPower_ > 0.03 * fullPower_; // sibilants have next to nothing below 1.8 kHz
     double period = audible ? measure() : 0.0;
-    if (period > 0.0 && last_ <= 0.0) { // a voice starts when two readings agree
-        const bool agrees = candidate_ > 0.0 && std::fabs(period / candidate_ - 1.0) < 0.15;
+    // An h or the end of a consonant can ring like a very high note. Far above the usual pitch only a note that lasts is believed.
+    const bool lofty = period > 0.0 && known_ * hop_ > 0.5 * slowRate_ && period < 0.4 * usual_;
+    lofty_ = lofty ? lofty_ + 1 : 0;
+    if (lofty && lofty_ * hop_ < 0.1 * slowRate_) period = 0.0;
+    if (period > 0.0) { // a voice starts, or leaps, when two readings agree: single ones err at the edges of consonants
+        const bool follows = last_ > 0.0 && std::fabs(period / last_ - 1.0) < 0.25, agrees = candidate_ > 0.0 && std::fabs(period / candidate_ - 1.0) < 0.15;
         candidate_ = period;
-        if (!agrees) period = 0.0;
-    } else if (period <= 0.0) {
+        if (follows || agrees) missed_ = 0; else period = last_;
+    } else {
         candidate_ = 0.0;
         if (last_ > 0.0 && audible && ++missed_ <= 2) period = last_; // bridge a short stumble
     }
-    if (period > 0.0 && candidate_ > 0.0) missed_ = 0;
-    if (period > 0.0) candidate_ = period;
 
     const Reading before = latest();
     Reading now = before;
@@ -189,6 +196,9 @@ void PitchTracker::listen(std::int64_t index, const Settings& s) noexcept {
         const double from = silent_ > 15 ? 0.0 : before.correction; // after a pause every phrase starts as sung
         now.correction = from + rate * (want - from);
         silent_ = 0;
+        if (known_ == 0 || period < 0.4 * usual_) { usual_ = period; known_ = 0; }
+        usual_ += (period < usual_ ? 0.1 : 0.002) * (period - usual_); // up at once, down within two seconds
+        ++known_;
     } else {
         ++silent_;
     }
@@ -276,8 +286,13 @@ void PitchHead::start(const VoiceMemory& m, const PitchTracker& tracker, double 
     const double period = r.voiced() ? r.period : 0.005 * sampleRate;
     double source = next_, shift = 0.0;
     if (r.voiced()) {
-        if (!voiced_) source = loudestNear(m, next_, period);
-        else {
+        if (!voiced_) { // the voice starts: put a pulse where it was sung, so an unshifted voice comes out as it went in
+            source = loudestNear(m, next_, period);
+            while (source < now + 0.25 * period) source += period;
+            for (auto& g : grains_) if (g.active && g.out >= now - 1.0) g.right = source - g.out; // the last grain hands over to this one
+            next_ = source;
+            period_ = (next_ - now) * std::clamp(s.formant, 0.5, 2.0);
+        } else {
             const double periods = std::round((next_ - source_) / period);
             source = periods < 1.0 ? source_ : align(m, source_, source_ + periods * period, period);
             if (std::fabs(source - next_) > period) source = next_;
@@ -299,6 +314,7 @@ void PitchHead::start(const VoiceMemory& m, const PitchTracker& tracker, double 
     slot->active = true;
     source_ = source; period_ = period; voiced_ = r.voiced();
     next_ += period / ratio;
+    if (r.voiced()) next_ += 0.3 * std::max(0.0, 1.0 - std::fabs(shift) / 0.1) * std::clamp(source - slot->out, -0.02 * period, 0.02 * period); // and stays there
 }
 
 void PitchHead::process(const VoiceMemory& m, const PitchTracker& tracker, int n, int delay, const Settings& s, double sampleRate, double* const* out, int channels) noexcept {

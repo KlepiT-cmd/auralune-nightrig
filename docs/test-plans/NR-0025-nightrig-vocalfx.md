@@ -2,7 +2,7 @@
 
 Automated: `ctest` (`vocalfx`, `golden`, `params`, `state`, `realtime`), the wrapper tests and pluginval strictness 8.
 
-Manual, on the owner's Windows machine (no Windows host or recorded singing is available to the agents):
+Manual, on the owner's Windows machine (no Windows host is available to the agents):
 1. DAW: put it on a vocal track, click through the eight voices while playing. Expect no clicks.
 2. Set Song key and Scale, Tune Amount 10, Speed 10: every held note sits on the scale; Speed 3 sounds natural.
    Note words where the pitch jumps an octave or a consonant is smeared.
