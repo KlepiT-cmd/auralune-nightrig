@@ -144,7 +144,7 @@ TEST("wrapper: bass heads and factory sounds are one undo step each, heads remem
         return nullptr;
     };
     auto* sounds = find(*ed); REQUIRE(sounds != nullptr);
-    CHECK(sounds->getNumItems() == 22);
+    CHECK(sounds->getNumItems() == 28);
     int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Synth Bass Saw") index = i;
     REQUIRE(index >= 0);
     sounds->setSelectedItemIndex(index, juce::sendNotificationSync);

@@ -43,7 +43,9 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 - Felül válaszd ki az erősítőt; a láda magától hozzá igazodik. A *DI Blend* a tiszta basszust keveri az erősítő hangjához.
 - Torzításnál a *Clean Lows* tisztán hagyja a mélyet. A *Dry Lows* ugyanezt teszi a modulációval, a visszhanggal és a zengetővel.
 - Az *Octaver* és a *Synth* egyszerre egy hangot követ, akkordokat nem.
-- A *Factory sounds* listában 22 kész hangzás van.
+- Ha a basszust az erősítő elől, mikrofonnal vetted fel, a *Factory sounds* listában a *Miked Amp* kezdetű hangzásokkal kezdj:
+  ezek nem tesznek rá még egy ládát. Mélyre hangolt basszusnál az *Octaver* részen inkább az *Up* gombot használd.
+- A *Factory sounds* listában 28 kész hangzás van.
 
 ### Billentyűs hangszer a Nightrig Keys FX-be
 

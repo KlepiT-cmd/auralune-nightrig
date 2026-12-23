@@ -10,5 +10,6 @@ Manual, on the owner's Windows machine (no Windows host or recorded bass is avai
 5. Drive on "Wool Fuzz", Clean Lows 0 and then 150 Hz: the bottom comes back.
 6. "Pumping Synth Bass" with the song running: the chop sits on the grid, also after a jump in the song.
 7. Load an own cabinet impulse response, save and reopen the project; everything returns.
-8. Synth bass and upright bass tracks: try "Upright Room" and "Dub Weight".
-9. Judge by ear on real tracks: is each head usable, too dark, too bright, too distorted? Compare with recordings of the real ones.
+8. Bass recorded in front of an amplifier: compare the six "Miked Amp" sounds with the same track through a head and cabinet.
+9. Synth bass and upright bass tracks: try "Upright Room" and "Dub Weight".
+10. Judge by ear on real tracks: is each head usable, too dark, too bright, too distorted? Compare with recordings of the real ones.

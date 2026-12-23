@@ -19,7 +19,7 @@ public:
     void push(double x) noexcept;
     double frequency() const noexcept { return target_; }           // last note heard
     double phase() const noexcept { return phase_; }                // in cycles, 0..2: the second cycle belongs to the octave below
-    double level() const noexcept { return level_ * voiced_; }      // amplitude, fades when no clear note is heard
+    double level() const noexcept { return level_ * voiced_; }      // loudness of the note as an amplitude, fades when none is heard
     double increment() const noexcept { return now_ / sr_; }        // cycles per sample
 private:
     static constexpr int kHistory = 256, kWindow = 128, kMaxLag = 112;
@@ -30,7 +30,7 @@ private:
     std::array<Biquad, 2> anti_;
     std::array<double, kHistory> history_{};
     double target_ = 80.0, now_ = 80.0, glide_ = 0.0;
-    double g_[2] = {}, phase_ = 0.0, last_ = 0.0, level_ = 0.0, voiced_ = 0.0, rise_ = 0.0, fall_ = 0.0;
+    double g_[2] = {}, phase_ = 0.0, level_ = 0.0, voiced_ = 0.0, power_ = 0.0, rise_ = 0.0, fall_ = 0.0, average_ = 0.0, pull_ = 0.0;
     bool hears_ = false;
     std::array<Svf, 3> bands_{};
 };

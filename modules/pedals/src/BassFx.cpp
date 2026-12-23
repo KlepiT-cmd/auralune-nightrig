@@ -24,6 +24,7 @@ static void ramp(std::initializer_list<std::pair<LinearSmoother*, double>> set, 
 
 // --- NoteFollower -------------------------------------------------------------
 static constexpr double kFundamentalQ = 1.5;
+static constexpr double kClear = 0.18, kPlausible = 0.40; // mismatch between two periods, 0 = identical
 
 void NoteFollower::prepare(double sampleRate) noexcept {
     sr_ = sampleRate;
@@ -33,6 +34,8 @@ void NoteFollower::prepare(double sampleRate) noexcept {
     glide_ = rate(0.004, sr_);
     rise_ = rate(0.004, sr_);
     fall_ = rate(0.030, sr_);
+    average_ = rate(0.012, sr_);
+    pull_ = rate(0.002, sr_);
     reset();
 }
 
@@ -42,7 +45,7 @@ void NoteFollower::reset() noexcept {
     bands_ = {};
     count_ = pos_ = since_ = 0;
     target_ = now_ = 80.0;
-    phase_ = last_ = level_ = voiced_ = 0.0;
+    phase_ = level_ = voiced_ = power_ = 0.0;
     hears_ = false;
 }
 
@@ -63,13 +66,15 @@ void NoteFollower::detect() noexcept {
         sum += acc;
         d[static_cast<size_t>(lag)] = sum > 0.0 ? acc * lag / sum : 1.0;
     }
-    int best = -1;
+    int best = -1, closest = shortest;
     for (int lag = shortest; lag < longest; ++lag) {
-        if (d[static_cast<size_t>(lag)] > 0.18) continue;
+        if (d[static_cast<size_t>(lag)] < d[static_cast<size_t>(closest)]) closest = lag;
+        if (d[static_cast<size_t>(lag)] > kClear) continue;
         while (lag + 1 < longest && d[static_cast<size_t>(lag + 1)] < d[static_cast<size_t>(lag)]) ++lag;
         best = lag;
         break;
     }
+    if (best < 0 && d[static_cast<size_t>(closest)] < kPlausible) best = closest; // fast playing, or an amplifier in the recording
     hears_ = best > 0;
     if (!hears_) return;
     const double a = d[static_cast<size_t>(best - 1)], b = d[static_cast<size_t>(best)], c = d[static_cast<size_t>(best + 1)];
@@ -94,13 +99,17 @@ void NoteFollower::push(double x) noexcept {
     double v = svf(x, g_[0], 1.4, bands_[0].s1, bands_[0].s2).low;
     v = svf(v, g_[0], 1.4, bands_[1].s1, bands_[1].s2).low;
     const auto o = svf(v, g_[1], 1.0 / kFundamentalQ, bands_[2].s1, bands_[2].s2); // band and low are a quarter cycle apart
-    const double angle = std::atan2(o.low, o.band) / kTwoPi;
-    double step = angle - last_;
-    step -= std::round(step);
-    last_ = angle;
-    phase_ += step;
+    const double fundamental = std::sqrt(o.low * o.low + o.band * o.band) * (1.0 / kFundamentalQ) * 1.38; // 1.38 makes up for the two low-passes at the note
+    // Through a small or miked amplifier the fundamental can be 20 dB below its harmonics. The whole low
+    // end then sets the level, and the phase runs on at the pitch found instead of following the harmonics.
+    power_ += average_ * (static_cast<double>(f) * f - power_);
+    const double whole = std::sqrt(2.0 * power_);
+    level_ = std::max(fundamental, 0.5 * whole);
+    double lag = std::atan2(o.low, o.band) / kTwoPi - phase_;
+    lag -= std::round(lag);
+    const double trust = std::min(1.0, 3.0 * fundamental / (whole + 1e-9));
+    phase_ += increment() + pull_ * trust * trust * lag;
     phase_ -= 2.0 * std::floor(phase_ * 0.5);
-    level_ = std::sqrt(o.low * o.low + o.band * o.band) * (1.0 / kFundamentalQ) * 1.38; // 1.38 makes up for the two low-passes at the note
     const double open = hears_ ? 1.0 : 0.0;
     voiced_ += (open > voiced_ ? rise_ : fall_) * (open - voiced_);
 }
@@ -185,7 +194,7 @@ void BassSynth::process(double* x, const double* key, const double* phase, const
         const double open = std::min(1.0, 4.0 * env_);
         const double hz = std::min(0.4 * sr_, std::exp2(static_cast<double>(cutoff_.next()) + sense_.next() * open));
         const double k = 1.6 - 1.45 * resonance_.next();
-        const double y = svf(v * level[i] * 2.8, std::tan(kPi * hz / sr_), k, s1_, s2_).low;
+        const double y = svf(v * level[i] * 1.8, std::tan(kPi * hz / sr_), k, s1_, s2_).low;
         x[i] += smooth(active_.next()) * mix_.next() * (y - x[i]);
     }
 }

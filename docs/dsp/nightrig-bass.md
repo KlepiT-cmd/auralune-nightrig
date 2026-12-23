@@ -11,7 +11,14 @@ chop → modulation → delay → reverb → level
 - **Clean Lows** keeps the bottom out of the drive pedal; **Blend** mixes the undistorted bass back in.
 - **Dry Lows** keeps the bottom out of modulation, delay and reverb (0 = off). The two tremolos always move the whole sound.
 
-Nothing has been tuned on a recorded bass yet: all settings were made on a synthesised bass line, by measurement.
+Most settings were made on a synthesised bass line, by measurement. One real recording has been run through it since: the owner's
+bass, tuned down to about 33 Hz and recorded with a microphone in front of the amplifier. It led to the changes in the note follower
+and to the "Miked Amp" sounds below.
+
+## A bass recorded through an amplifier
+Such a track already has an amplifier and a cabinet in it. The six "Miked Amp" factory sounds therefore switch the cabinet off and use
+the American Solid-State 83 as a clean preamp. "Miked Amp Growl Layer" is the exception: it keeps half of the track as it is (DI Blend 5) and
+adds a driven head with its cabinet beside it. The other sounds work too, but put a second cabinet on top and get darker.
 
 ## How the heads are modelled
 `HeadEngine` runs from a table (`BassModels.cpp`). Tube heads use the method in [nightrig-amp.md](nightrig-amp.md). New for bass:
@@ -44,7 +51,12 @@ per head. Microphones: Dynamic, Ribbon, Condenser and Large Dynamic. An own impu
 - **Compressor, chop, modulation, delay, reverb:** see `nightrig-pedals.md` and `nightrig-keysfx.md`.
 
 The note follower covers 28–400 Hz and **hears one note at a time**. Chords and double stops confuse the octaver and the synth.
-It was tested on every note of a synthesised five-string bass (within 35 cents); a real bass with fret noise is harder.
+It was tested on every note of a synthesised five-string bass (within 35 cents). On the owner's recording it agrees within 50 cents with a
+slower reference analysis for 87 % of the clear moments; most of the rest are note changes.
+
+In that recording the note itself lies about 25 dB below its harmonics. The level therefore comes from the whole low end when the
+fundamental is weak, and the phase then runs on at the pitch found. On low tunings the octave below is at 17–20 Hz, which hardly any speaker
+plays: use Up instead of Down there.
 
 ## Gain staging
 Every head and channel plays at matched loudness at its default panel (tested, −20 dBFS RMS on the synthesised line). The meters

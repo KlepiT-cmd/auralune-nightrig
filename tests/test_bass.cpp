@@ -233,6 +233,31 @@ TEST("bass: the note follower finds every note of a five-string bass") {
         }
 }
 
+// Harmonic levels as in a bass recorded in front of an amplifier: the note itself is 25 dB below the rest.
+TEST("bass: the note follower hears a note whose fundamental is nearly missing") {
+    const double dB[] = { -25.0, -6.0, -20.0, 0.0, -4.0, -12.0, -8.0 };
+    for (double hz : { 33.0, 39.5, 52.8, 75.0 }) {
+        pedals::NoteFollower f; f.prepare(kRate);
+        const int n = static_cast<int>(kRate * 0.6);
+        double energy = 0.0, level = 0.0, start = 0.0, turns = 0.0, last = 0.0, worst = 0.0;
+        for (int i = 0; i < n; ++i) {
+            double x = 0.0;
+            for (int k = 0; k < 7; ++k) x += 0.1 * std::pow(10.0, dB[k] / 20.0) * std::sin(kTwoPi * hz * (k + 1) * i / kRate + 0.9 * k * k);
+            f.push(x);
+            if (i == n / 2) start = last = f.phase();
+            if (i <= n / 2) continue;
+            energy += x * x; level += f.level();
+            double step = f.phase() - last; step -= 2.0 * std::round(step * 0.5);
+            turns += step; last = f.phase();
+            worst = std::max(worst, std::fabs(1200.0 * std::log2(f.frequency() / hz)));
+        }
+        const double seconds = (n - n / 2 - 1) / kRate, loud = std::sqrt(energy / (n / 2)), ratio = level / (n / 2) / loud;
+        CHECK_MSG(worst < 35.0, std::to_string(hz) + " Hz: " + std::to_string(worst) + " cents");
+        CHECK_MSG(std::fabs(turns / seconds - hz) < 1.5, std::to_string(hz) + " Hz: phase turns at " + std::to_string(turns / seconds) + " from " + std::to_string(start));
+        CHECK_MSG(ratio > 0.4 && ratio < 1.5, std::to_string(hz) + " Hz: level / rms " + std::to_string(ratio));
+    }
+}
+
 /** Harmonic-rich steady bass tone. */
 static Buffer steady(double hz, double seconds) {
     Buffer b(1, std::vector<float>(static_cast<size_t>(kRate * seconds)));
