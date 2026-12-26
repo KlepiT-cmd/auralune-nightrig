@@ -4,6 +4,7 @@
 #include "TestUtil.h"
 #include "AmpEditor.h"
 #include "NightrigProcessor.h"
+#include "nightrig/acousticfx/NightrigAcousticFx.h"
 #include "nightrig/amp/HeadNames.h"
 #include "nightrig/drumfx/NightrigDrumFx.h"
 #include "nightrig/eq/NightrigEq.h"
@@ -130,6 +131,29 @@ TEST("wrapper: choosing a drum and a drum preset are one undo step each") {
     p.undo(); CHECK(value(p, "drum.type") == 2.0f); CHECK(value(p, "layer.on") == 0.0f);
 }
 
+TEST("wrapper: choosing an instrument and an acoustic preset are one undo step each") {
+    NightrigProcessor p("nightrig.acousticfx");
+    std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+    gesture(p, "voice.warmth", 8.0f);
+    clickTitle(*ed, acousticfx::instruments()[14].name);
+    CHECK(value(p, "instrument.type") == 14.0f); CHECK(value(p, "ensemble.on") == 1.0f); CHECK(value(p, "ensemble.type") == 2.0f);
+    clickTitle(*ed, acousticfx::instruments()[0].name);
+    CHECK_NEAR(value(p, "voice.warmth"), 8.0, 1e-3); CHECK(value(p, "ensemble.on") == 0.0f); // edits are remembered
+    p.undo(); CHECK(value(p, "instrument.type") == 14.0f);
+    std::function<juce::ComboBox*(juce::Component&)> find = [&](juce::Component& c) -> juce::ComboBox* {
+        if (auto* b = dynamic_cast<juce::ComboBox*>(&c); b != nullptr && b->getTitle() == "Factory sounds") return b;
+        for (auto* child : c.getChildren()) if (auto* b = find(*child)) return b;
+        return nullptr;
+    };
+    auto* sounds = find(*ed); REQUIRE(sounds != nullptr);
+    CHECK(sounds->getNumItems() == 38);
+    int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Talking Plunger") index = i;
+    REQUIRE(index >= 0);
+    sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
+    CHECK(value(p, "instrument.type") == 8.0f); CHECK(value(p, "mute.on") == 1.0f);
+    p.undo(); CHECK(value(p, "instrument.type") == 14.0f); CHECK(value(p, "mute.on") == 0.0f);
+}
+
 TEST("wrapper: chopping follows the song position of the host") {
     struct Head : juce::AudioPlayHead {
         double beat = 0.0;
@@ -175,7 +199,7 @@ TEST("wrapper: arrow-key edits are undoable") {
 }
 
 TEST("wrapper: host bypass uses the latency-compensated bypass") {
-    for (const char* id : { "nightrig.amp", "nightrig.eq", "nightrig.keysfx", "nightrig.drumfx" }) {
+    for (const char* id : { "nightrig.amp", "nightrig.eq", "nightrig.keysfx", "nightrig.drumfx", "nightrig.acousticfx" }) {
         NightrigProcessor p(id);
         REQUIRE(p.getBypassParameter() != nullptr);
         CHECK(p.getBypassParameter() == p.parameterFor("bypass"));
@@ -287,7 +311,8 @@ TEST("wrapper: IR files with a silent side, silence or a damaged header (NR2-05)
 TEST("wrapper: remembered keyboards and drums survive closing the editor and the project (NR2-10)") {
     struct Case { const char *id, *type, *knob; juce::String first, second; };
     for (const auto& c : { Case{ "nightrig.keysfx", "keys.type", "voice.body", keysfx::keyboards()[0].name, keysfx::keyboards()[4].name },
-                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name } }) {
+                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name },
+                           Case{ "nightrig.acousticfx", "instrument.type", "voice.warmth", acousticfx::instruments()[0].name, acousticfx::instruments()[5].name } }) {
         NightrigProcessor p(c.id);
         gesture(p, c.knob, 8.25f);
         { std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor()); clickTitle(*ed, c.second); }

@@ -134,7 +134,7 @@ void EditorHeader::paint(juce::Graphics& g) {
     if (logo_.isValid()) g.drawImage(logo_, r.removeFromLeft(34).toFloat(), juce::RectanglePlacement::centred);
     r.removeFromLeft(8);
     g.setColour(col(p.text)); g.setFont(juce::FontOptions(18.0f, juce::Font::bold));
-    g.drawText(product_, r.removeFromLeft(148), juce::Justification::centredLeft);
+    g.drawText(product_, r.removeFromLeft(176), juce::Justification::centredLeft);
     g.setColour(col(p.textDim)); g.setFont(juce::FontOptions(11.0f));
     g.drawText("Auralune " NIGHTRIG_VERSION_STRING, r, juce::Justification::centredLeft);
 }

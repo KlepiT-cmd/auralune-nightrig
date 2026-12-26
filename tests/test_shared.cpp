@@ -13,7 +13,7 @@ using namespace nightrig;
 using namespace nrtest;
 
 static constexpr double kFs = 48000.0;
-static const char* const kEffects[] = { "keysfx", "drumfx" }; // modules that follow the song position
+static const char* const kEffects[] = { "keysfx", "drumfx", "acousticfx" }; // modules that follow the song position or tempo
 
 static void allOff(Module& m) {
     for (int i = 0; i < m.params().size(); ++i) if (m.params().spec(i).kind == ParamKind::Bool) m.params().set(i, 0.0f);
@@ -24,9 +24,11 @@ TEST("shared: a bad song position or tempo does no lasting harm (NR2-01)") {
     struct Bad { double bpm, beat; };
     const auto run = [](const char* id, int type, const Bad* bad) {
         auto m = createModule(std::string("nightrig.") + id); allOff(*m);
-        for (const char* s : { "chop.on", "delay.on", "reverb.on" }) setParam(*m, s, 1);
-        if (m->params().indexOf("delay.sync") >= 0) setParam(*m, "delay.sync", 1);
-        setParam(*m, "chop.type", static_cast<float>(type)); setParam(*m, "delay.mix", 4); setParam(*m, "reverb.mix", 4);
+        for (const char* s : { "delay.on", "reverb.on" }) setParam(*m, s, 1);
+        if (m->params().indexOf("chop.on") >= 0) { setParam(*m, "chop.on", 1); setParam(*m, "chop.type", static_cast<float>(type));
+            if (m->params().indexOf("delay.sync") >= 0) setParam(*m, "delay.sync", 1); }
+        else setParam(*m, "delay.sync", static_cast<float>(type)); // no chop: the echo follows the tempo
+        setParam(*m, "delay.mix", 4); setParam(*m, "reverb.mix", 4);
         m->prepare(kFs, 480, 2);
         auto b = sine(2, 3 * 48000, 440, kFs);
         for (int pos = 0; pos < 3 * 48000; pos += 480) {
@@ -129,10 +131,11 @@ TEST("shared: loudness match works for same and opposite polarity stereo (NR2-02
     }
 }
 
-TEST("shared: the first render with the chopper on equals the later ones") {
+TEST("shared: the first render with the chopper or synced echo on equals the later ones") {
     for (const char* id : kEffects) for (int rate = 0; rate < 6; ++rate) {
         auto m = createModule(std::string("nightrig.") + id); allOff(*m);
-        setParam(*m, "chop.on", 1); setParam(*m, "chop.rate", static_cast<float>(rate));
+        if (m->params().indexOf("chop.on") >= 0) { setParam(*m, "chop.on", 1); setParam(*m, "chop.rate", static_cast<float>(rate)); }
+        else { setParam(*m, "delay.on", 1); setParam(*m, "delay.sync", static_cast<float>(rate)); }
         std::vector<float> first;
         for (int pass = 0; pass < 2; ++pass) {
             m->prepare(kFs, 512, 1);
