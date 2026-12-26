@@ -37,13 +37,41 @@ that are switched on when it is chosen.
 - **Lo-fi, chop, modulation:** see `nightrig-keysfx.md` and `nightrig-pedals.md`.
 
 ### How the layer tells the drums apart
-"All hits" answers at once. "Kick" and "Snare" first listen for 4.5 ms and compare what grew below 90 Hz, at 150–600 Hz, at 1–5 kHz
-and above 7 kHz. A kick has more low end than body, a snare has noise on top of a body, a hat has no body.
-The layer therefore arrives 4–5 ms after the drum in these two settings.
+"All hits" answers at once. "Kick" and "Snare" listen to the first 4.5 ms of a hit, and to 5–8 ms when that leaves a doubt.
+The layer therefore arrives 5 to 9 ms after the drum in these two settings; "All hits" is the tighter choice on a track with one drum.
 
-On the two synthesised kits used for tuning, every kick and snare was found and hats were ignored (tested for one of them). Known limits:
-low toms count as kicks, high toms can count as snares, and a snare played exactly together with a kick can be missed.
-Real kits differ more than these two; expect to adjust Sense.
+They read what lies below 600 Hz (and of that below 90 and above 150 Hz), the noise at 1–5 kHz, and the pitch:
+
+- **Hat, cymbal:** nearly all noise. Ignored.
+- **Snare:** clear noise on top of a body.
+- **Kick:** little noise, and low (below 165 Hz) or getting lower; or a strong low end below the noise of a snare or hat.
+- **Tom:** little noise, and keeps its note.
+
+A drum still rings when the next one comes. The detector carries the old swing on as a sine from 1.5 ms before the hit, and only
+reads what differs from it. When little differs, it is no kick. The filters have the same curve at every sample rate.
+
+Measured on synthesised drums only, with random pitch, bend, decay, click and distortion (48 kHz; the same within 1 % at 192 kHz):
+
+| Material | Kicks found by "Kick" | Snares found by "Snare" |
+|---|---|---|
+| 30 random grooves, 90–170 bpm, with hats | 90 %, and 27 false in 582 | 94 %, and 97 false in 237, mostly kicks with a strong click |
+| the same with a crash | 86 % | 93 % |
+| the same with toms from 80 to 220 Hz | 85 %, and about 260 more false hits: toms | 94 % |
+| kick and snare on the same beat, five kinds of kick | 45–100 % | 39–100 % |
+| kicks 125 ms apart, eleven kinds | 54–100 %, lowest without bend or with a very slow one | |
+| snare rolls 100 / 70 ms apart | | 88 % / 55 % |
+
+Known limits: toms below about 165 Hz count as kicks, and higher ones often when another drum rings; a kick whose pitch falls slowly
+from above 200 Hz (bend time 45 ms) is taken for a tom.
+**Saturated or clipped kicks that start above about 200 Hz are often missed.** Light saturation is enough for some: a kick falling
+from 230 to 50 Hz in 25 ms is found every time when clean, 6 % of the time after `tanh` 0.7, and never from 0.8. Over random kicks
+that start at 180–350 Hz, "Kick" finds 100 % clean and 93 / 78 / 59 / 36 % after `tanh` 1 / 2 / 3 / 4. With strong saturation "Snare"
+answers them instead. Their overtones hide the falling pitch, and waiting longer for it would make the layer late. Kicks that start
+at 90–170 Hz are not affected. For such a kick on its own track, use "All hits".
+Also: Kick Punch tuned up by an octave, and a kick with a very loud click of 7 ms or more, are taken for snares; a deep snare with little noise counts as both; very long rooms cause false
+kicks. If a kind of drum is missed, Sense does not help: use "All hits", with the gate to keep other drums out. "All hits" answers
+hats too, and thins out in rolls faster than 100 ms. Switching the layer on during a held sound starts one hit.
+Nothing here has been tried on recorded drums.
 
 ## Gain staging
 Starter sounds are within ±4 dB of the input for a kit peaking about −6 dBFS, factory presets within ±6 dB (tested with the gate

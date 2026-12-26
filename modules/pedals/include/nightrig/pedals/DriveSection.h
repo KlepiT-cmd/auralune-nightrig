@@ -4,6 +4,7 @@
 #include "nightrig/core/Oversampler.h"
 #include "nightrig/pedals/FrontPedals.h"
 #include "nightrig/pedals/SpacePedals.h"
+#include <atomic>
 
 namespace nightrig::pedals {
 
@@ -17,7 +18,7 @@ public:
     /** Runs oversampled only while it is heard; the direct path is always delayed by latency(). */
     void process(double* const* x, int nch, int n, bool on, QualityMode quality, const Settings& s) noexcept;
     /** The same in every quality mode: the longest path sets it. */
-    int latency() const noexcept { return latency_; }
+    int latency() const noexcept { return latency_.load(std::memory_order_relaxed); }
 private:
     void start(QualityMode quality, int type) noexcept;
     void render(double* const* x, int nch, int n, const Settings& s) noexcept;
@@ -26,7 +27,8 @@ private:
     std::array<DrivePedal, 2> drive_;
     std::array<DelayLine, 2> direct_, align_;
     LinearSmoother active_, mix_;
-    int latency_ = 0, factor_ = 0, warmUp_ = 0;
+    std::atomic<int> latency_{ 0 }; // read by the host's thread as well
+    int factor_ = 0, warmUp_ = 0;
     bool running_ = false, snap_ = true;
 };
 
