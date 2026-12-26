@@ -1,6 +1,7 @@
 #include "nightrig_native.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/core/Version.h"
+#include "nightrig/drumfx/NightrigDrumFx.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
 
@@ -134,6 +135,13 @@ void nr_set_offline(nr_instance* inst, int offline) { if (inst) inst->offline = 
 double nr_update_interval(const nr_instance* inst) { return inst ? inst->module->updateIntervalSeconds() : 0.0; }
 int nr_param_automatable(const nr_instance* inst, int i) {
     return inst && i >= 0 && i < inst->module->params().size() && inst->module->params().spec(i).automatable ? 1 : 0;
+}
+
+int nr_gain_reduction(const nr_instance* inst, float* db) {
+    const auto* drums = inst ? dynamic_cast<const drumfx::NightrigDrumFx*>(inst->module.get()) : nullptr;
+    if (!drums || !db) return 0;
+    *db = std::max(0.0f, drums->reductionDb());
+    return 1;
 }
 
 int nr_supports_ir(const nr_instance* inst) { return inst && dynamic_cast<const amp::NightrigAmp*>(inst->module.get()) ? 1 : 0; }

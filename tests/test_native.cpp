@@ -103,6 +103,24 @@ TEST("native ABI 2: song position, offline and the user's cabinet") {
     nr_destroy(eq);
 }
 
+TEST("native ABI: gain reduction of the drum effect's compressor") {
+    nr_instance* a = nr_create("nightrig.drumfx"); REQUIRE(a != nullptr);
+    CHECK(nr_prepare(a, 48000.0, 256, 2) == 1);
+    nr_param_set(a, nr_param_index(a, "comp.on"), 1.0f);
+    nr_param_set(a, nr_param_index(a, "comp.squash"), 10.0f);
+    float db = -1.0f;
+    for (int b = 0; b < 200; ++b) {
+        std::vector<float> l(256, b % 2 ? 0.9f : -0.9f), r = l; float* ch[] = { l.data(), r.data() };
+        nr_process(a, ch, 2, 256, nullptr, 0);
+    }
+    CHECK(nr_gain_reduction(a, &db) == 1); CHECK(db > 1.0f);
+    CHECK(nr_gain_reduction(a, nullptr) == 0);
+    nr_destroy(a);
+    nr_instance* eq = nr_create("nightrig.eq"); REQUIRE(eq != nullptr);
+    CHECK(nr_gain_reduction(eq, &db) == 0);
+    nr_destroy(eq);
+}
+
 TEST("native ABI: an update before the first prepare does nothing") {
     for (int m = 0; m < nr_module_count(); ++m) {
         nr_instance* a = nr_create(nr_module_id(m)); REQUIRE(a != nullptr);
