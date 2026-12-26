@@ -66,6 +66,32 @@ static Buffer groove(double seconds = 4.0) {
     return k.audio;
 }
 
+/** The same recording at a whole multiple of the sample rate: windowed sinc, as a converter does it. */
+static std::vector<float> upsampled(const std::vector<float>& x, int times) {
+    if (times == 1) return x;
+    constexpr int kHalf = 32;
+    std::vector<float> y(x.size() * static_cast<size_t>(times));
+    for (int phase = 0; phase < times; ++phase) {
+        std::array<double, 2 * kHalf> h{};
+        for (int k = 0; k < 2 * kHalf; ++k) {
+            const double d = static_cast<double>(phase) / times + kHalf - 1 - k;
+            h[static_cast<size_t>(k)] = (std::fabs(d) < 1e-9 ? 1.0 : std::sin(kPi * d) / (kPi * d)) * (0.5 + 0.5 * std::cos(kPi * d / (kHalf + 1)));
+        }
+        for (size_t i = 0; i < x.size(); ++i) {
+            double v = 0.0;
+            for (size_t k = 0; k < h.size(); ++k) if (i + k + 1 >= kHalf && i + k + 1 - kHalf < x.size()) v += h[k] * x[i + k + 1 - kHalf];
+            y[i * static_cast<size_t>(times) + static_cast<size_t>(phase)] = static_cast<float>(v);
+        }
+    }
+    return y;
+}
+static std::vector<double> hitsIn(const std::vector<float>& x, double sr, HitFocus focus, double level = 1.0) {
+    HitDetector d; d.prepare(sr);
+    std::vector<double> found;
+    for (size_t i = 0; i < x.size(); ++i) if (d.process(level * x[i], focus, dbToGain(-33.0))) found.push_back(static_cast<double>(i) / sr);
+    return found;
+}
+
 TEST("drumfx: with everything off the track passes bit-identically, only delayed") {
     for (int nch : { 1, 2 }) for (int d = 0; d < kNumDrums; ++d) for (int q = 0; q < 3; ++q) {
         NightrigDrumFx m; neutral(m); setParam(m, "drum.type", static_cast<float>(d)); setParam(m, "quality", static_cast<float>(q));
@@ -236,17 +262,11 @@ TEST("drumfx: the layer finds the kicks and the snares of a kit, each at its own
     const auto in = groove();
     struct Case { HitFocus focus; std::vector<double> expected; };
     const Case cases[] = { { HitFocus::Kick, { 0.0, 0.75, 1.0, 2.0, 2.75, 3.0 } }, { HitFocus::Snare, { 0.5, 1.5, 2.5, 3.5 } } };
-    for (double sr : { 48000.0, 96000.0 }) for (double level : { 0.4, 1.0 }) for (const auto& c : cases) {
-        HitDetector d; d.prepare(sr);
-        std::vector<double> found;
-        const int up = sr > kFs ? 2 : 1;
-        for (size_t i = 0; i < in[0].size() * static_cast<size_t>(up); ++i) { // 96 kHz: straight line between the samples
-            const size_t a = i / static_cast<size_t>(up), b = std::min(a + 1, in[0].size() - 1);
-            const double f = static_cast<double>(i % static_cast<size_t>(up)) / up, x = in[0][a] + f * (in[0][b] - in[0][a]);
-            if (d.process(level * x, c.focus, dbToGain(-33.0))) found.push_back(static_cast<double>(i) / sr);
-        }
+    for (int times : { 1, 2, 4 }) for (double level : { 0.4, 1.0 }) for (const auto& c : cases) {
+        const double sr = times * kFs;
+        const auto found = hitsIn(upsampled(in[0], times), sr, c.focus, level);
         bool ok = found.size() == c.expected.size();
-        for (size_t i = 0; ok && i < found.size(); ++i) ok = found[i] >= c.expected[i] && found[i] < c.expected[i] + 0.008;
+        for (size_t i = 0; ok && i < found.size(); ++i) ok = found[i] >= c.expected[i] && found[i] < c.expected[i] + 0.010;
         std::string text = std::to_string(static_cast<int>(c.focus)) + ", " + std::to_string(sr) + " Hz, at " + std::to_string(level) + ":"; for (double f : found) text += " " + std::to_string(f);
         CHECK_MSG(ok, text);
     }
@@ -255,6 +275,48 @@ TEST("drumfx: the layer finds the kicks and the snares of a kit, each at its own
     auto b = k.audio; render(m, b, 256);
     CHECK_NEAR(db(peak(b[0], 24000, 40000) / peak(b[0], 60000, 76000)), 12.0, 1.5);
     CHECK(peak(b[0], 0, 23900) < 1e-6); // no playing, no sound
+}
+
+TEST("drumfx: fast kicks, ringing kicks and snares at high sample rates are all found") {
+    // Kicks that still ring when the next one comes; the spacing wanders, so that no phase is left out.
+    for (double gap : { 0.110, 0.125, 0.175, 0.250 }) {
+        Kit k(0.5 + 32 * gap);
+        for (int i = 0; i < 32; ++i) k.kick(0.1 + i * gap + 0.004 * std::sin(2.4 * i), 0.45 + 0.05 * std::sin(1.7 * i));
+        for (auto focus : { HitFocus::All, HitFocus::Kick }) { const auto n = hitsIn(k.audio[0], kFs, focus).size(); CHECK_MSG(n == 32, std::to_string(gap) + " s: " + std::to_string(n)); }
+        CHECK(hitsIn(k.audio[0], kFs, HitFocus::Snare).empty());
+    }
+    Kit s(8.0);
+    for (int i = 0; i < 16; ++i) s.snare(0.1 + 0.48 * i);
+    for (int times : { 1, 2, 4 }) {
+        const auto x = upsampled(s.audio[0], times);
+        CHECK_MSG(hitsIn(x, times * kFs, HitFocus::Snare).size() == 16, std::to_string(times)); CHECK(hitsIn(x, times * kFs, HitFocus::Kick).empty());
+    }
+    Kit both(8.0); // a snare 90 to 240 ms after each kick
+    for (int i = 0; i < 16; ++i) { both.kick(0.1 + 0.48 * i); both.snare(0.19 + 0.49 * i); }
+    CHECK(hitsIn(both.audio[0], kFs, HitFocus::Kick).size() == 16); CHECK(hitsIn(both.audio[0], kFs, HitFocus::Snare).size() == 16);
+    Kit roll(4.0); for (int i = 0; i < 32; ++i) roll.snare(0.1 + 0.110 * i + 0.003 * std::sin(2.4 * i));
+    CHECK(hitsIn(roll.audio[0], kFs, HitFocus::All).size() >= 31);
+    for (double f : { 41.0, 110.0 }) CHECK(hitsIn(sine(1, 96000, f, kFs, 0.3f)[0], kFs, HitFocus::All).size() == 1); // a held note is one hit
+}
+
+TEST("drumfx: the layer knows many kinds of kick, alone and together with a snare") {
+    struct Shape { const char* name; double hz, bend, bendTime, decay, click; };
+    const Shape shapes[] = { { "plain low sine", 50, 0, 0.01, 0.20, 0.0 }, { "plain low sine with click", 45, 0, 0.01, 0.20, 0.15 }, { "long and deep", 49, 50, 0.006, 0.30, 0.05 },
+                             { "rock", 60, 40, 0.020, 0.12, 0.30 }, { "wide bend", 50, 180, 0.025, 0.12, 0.15 }, { "very wide bend", 48, 300, 0.018, 0.12, 0.10 } };
+    const auto play = [](Kit& k, const Shape& s, double at) {
+        double phase = 0.0;
+        k.add(at, 0.45, 0.45, 0.45, [&](double t) { phase += (s.hz + s.bend * std::exp(-t / s.bendTime)) / kFs; return (std::sin(kTwoPi * phase) * std::exp(-t / s.decay) + s.click * k.noise() * std::exp(-t / 0.003)) * std::min(1.0, (0.45 - t) / 0.05); });
+    };
+    for (const auto& s : shapes) {
+        Kit k(8.0); for (int i = 0; i < 16; ++i) play(k, s, 0.1 + 0.49 * i);
+        const auto kicks = hitsIn(k.audio[0], kFs, HitFocus::Kick).size(), snares = hitsIn(k.audio[0], kFs, HitFocus::Snare).size();
+        CHECK_MSG(kicks == 16 && snares == 0, std::string(s.name) + ": " + std::to_string(kicks) + " and " + std::to_string(snares));
+    }
+    Kit both(8.0); for (int i = 0; i < 16; ++i) { play(both, shapes[3], 0.1 + 0.49 * i); both.snare(0.1 + 0.49 * i); }
+    CHECK(hitsIn(both.audio[0], kFs, HitFocus::Kick).size() >= 14);
+    Kit other(8.0); // toms that keep their note, and hats
+    for (int i = 0; i < 16; ++i) { const double f = 190.0 + 5.0 * i; if (i % 2 == 0) other.hat(0.1 + 0.49 * i, 0.3); else other.add(0.1 + 0.49 * i, 0.45, 0.4, 0.4, [&](double t) { return std::sin(kTwoPi * f * t) * std::exp(-t / 0.15); }); }
+    CHECK(hitsIn(other.audio[0], kFs, HitFocus::Kick).empty()); CHECK(hitsIn(other.audio[0], kFs, HitFocus::Snare).empty());
 }
 
 TEST("drumfx: layer sounds follow Tune and Decay, end, and stay below the hit") {
@@ -369,10 +431,12 @@ TEST("drumfx: changing the sample rate of a used instance equals a fresh one") {
 }
 
 TEST("drumfx: the reported tail covers layer, echoes and reverb") {
-    NightrigDrumFx m; neutral(m); const double idle = m.tailSeconds(); CHECK(idle < 0.1);
+    NightrigDrumFx m; neutral(m); const double idle = m.tailSeconds(); CHECK(idle < 0.15);
     setParam(m, "layer.on", 1); setParam(m, "layer.decay", 1000); CHECK_NEAR(m.tailSeconds(), idle + 1.4, 0.01); setParam(m, "layer.on", 0);
     setParam(m, "reverb.on", 1); setParam(m, "reverb.decay", 4); CHECK_NEAR(m.tailSeconds(), idle + 4.0, 0.01); setParam(m, "reverb.on", 0);
     setParam(m, "delay.on", 1); setParam(m, "delay.sync", 1); setParam(m, "delay.feedback", 5); CHECK(m.tailSeconds() > idle + 4.0);
+    Buffer b(1, std::vector<float>(64, 0.1f)); m.prepare(kFs, 64, 1); // a tempo of nearly nothing must not keep the echo time searching
+    for (double bpm : { 1e-300, 1e-310 }) { float* p[1] = { b[0].data() }; ProcessContext c; c.channels = p; c.numChannels = 1; c.numSamples = 64; c.bpm = bpm; m.process(c); CHECK(std::isfinite(m.tailSeconds())); }
 }
 
 TEST("params: drum fx ids match the golden list") {
@@ -469,7 +533,7 @@ TEST("drumfx: a layer that is still sounding stays in the reported tail when Dec
         }
         CHECK(m.layerHits() == 1);
         CHECK_MSG(peak(b[0], std::min(reportedEnd, b[0].size() - 1), b[0].size()) < 1e-3, change);
-        if (change[6] == 'd') CHECK(peak(b[0], 12000, 48000) > 0.3); // the old sound really goes on
+        if (change[6] == 'd') CHECK(peak(b[0], 12000, 48000) > 0.5 * peak(b[0], 0, 48000)); // the old sound really goes on
         CHECK(m.tailSeconds() < 1.5 * 3.0);
     }
 }

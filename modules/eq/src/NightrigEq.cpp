@@ -223,8 +223,9 @@ bool NightrigEq::updateNonRealtime() {
     if (pendingSet_.load(std::memory_order_acquire) != -1) return false; // audio has not consumed the last one
     const uint32_t counter = params_.changeCounter();
     if (counter == designedCounter_) return false;
-    const int active = activeSet_.load(std::memory_order_acquire), prev = prevSet_.load(std::memory_order_acquire);
+    // Warm first: the audio thread moves it to active and then clears it, so a cleared value means active is already the new one.
     const int warm = warmSet_.load(std::memory_order_acquire);
+    const int active = activeSet_.load(std::memory_order_acquire), prev = prevSet_.load(std::memory_order_acquire);
     int freeSet = 0;
     while (freeSet == active || freeSet == prev || freeSet == warm) ++freeSet;
     const int len = linearKernelLength(static_cast<QualityMode>(params_.getInt(idxQuality)));

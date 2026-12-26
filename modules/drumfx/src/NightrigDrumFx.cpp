@@ -107,7 +107,7 @@ NightrigDrumFx::NightrigDrumFx() : params_(makeSpecs()), drive_(drumDriveModels(
 double NightrigDrumFx::delaySeconds(double bpm) const noexcept {
     const double beats = kEchoBeats[params_.getInt(idx_.delaySync)];
     if (beats <= 0.0) return params_.get(idx_.delayTime) * 0.001;
-    double t = beats * 60.0 / (bpm > 0.0 ? bpm : kFallbackBpm);
+    double t = beats * 60.0 / (bpm > 0.001 ? bpm : kFallbackBpm);
     while (t > pedals::Delay::kMaxSeconds) t *= 0.5; // very slow songs: stay on the grid
     return t;
 }
@@ -117,7 +117,7 @@ pedals::DriveSection::Settings NightrigDrumFx::driveSettings() const noexcept {
 }
 
 double NightrigDrumFx::tailSeconds() const noexcept {
-    double tail = 0.05;
+    double tail = 0.13; // drive filters at full gain, flanger and the spread of the reverb
     // The voices stop at -80 dB. One that is playing keeps the Decay it was hit with, whatever the knob says now.
     tail += std::max(params_.getBool(idx_.layerOn) ? 1.4 * params_.get(idx_.layerDecay) * 0.001 : 0.0, layerRinging_.load(std::memory_order_relaxed));
     if (params_.getBool(idx_.chopOn)) // the slice before, at the slowest tempo
