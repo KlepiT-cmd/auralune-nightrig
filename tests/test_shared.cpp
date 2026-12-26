@@ -2,6 +2,7 @@
 #include "TestFramework.h"
 #include "TestUtil.h"
 #include "nightrig/modules/Registry.h"
+#include "nightrig/pedals/HybridFx.h"
 
 #include <filesystem>
 #include <fstream>
@@ -44,6 +45,15 @@ TEST("shared: a bad song position or tempo does no lasting harm (NR2-01)") {
         CHECK(clean > 0.01);
         for (const auto& c : cases) { const double r = run(id, type, &c); CHECK_MSG(std::fabs(r / clean - 1.0) < 0.1, std::string(id) + " type " + std::to_string(type) + " bpm " + std::to_string(c.bpm) + " beat " + std::to_string(c.beat) + ": " + std::to_string(r) + " vs " + std::to_string(clean)); }
     }
+}
+
+TEST("shared: beatAt drops a tempo or position that is no use (NR2-01)") {
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+    const auto at = [](double bpm, double beat) { ProcessContext ctx; ctx.playing = true; ctx.bpm = bpm; ctx.beat = beat; return pedals::beatAt(ctx, 24000, kFs); };
+    for (double bpm : { nan, inf, -5.0, 0.0, 1e-307, 1e5 }) { const auto b = at(bpm, 1.0); CHECK_MSG(b.bpm <= 0.0 && !b.playing, std::to_string(bpm)); }
+    for (double beat : { nan, inf, -inf, 1e18, 1e300 }) { const auto b = at(120.0, beat); CHECK_MSG(b.bpm > 119.0 && !b.playing, std::to_string(beat)); }
+    const auto good = at(120.0, 3.0);
+    CHECK(good.playing); CHECK_NEAR(good.position, 4.0, 1e-9);
 }
 
 TEST("shared: switching the drive is the same at any block size (NR-06)") {
