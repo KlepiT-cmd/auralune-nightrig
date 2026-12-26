@@ -17,6 +17,7 @@ struct nr_instance {
     double bpm = 0.0, beat = 0.0;  // audio thread
     bool playing = false, offline = false;
     std::mutex background; // nr_prepare and nr_update_nonrealtime use the same memory; never taken in nr_process
+    bool prepared = false; // guarded by background
 };
 
 using namespace nightrig;
@@ -51,7 +52,7 @@ void nr_destroy(nr_instance* inst) { delete inst; }
 
 int nr_prepare(nr_instance* inst, double sr, int maxBlock, int numChannels) {
     if (!inst || !(sr >= 8000.0 && sr <= 768000.0) || maxBlock <= 0 || maxBlock > 65536 || numChannels <= 0) return 0; // also rejects NaN
-    try { const std::lock_guard<std::mutex> lock(inst->background); inst->module->prepare(sr, maxBlock, numChannels); return 1; } catch (...) { return 0; }
+    try { const std::lock_guard<std::mutex> lock(inst->background); inst->module->prepare(sr, maxBlock, numChannels); inst->prepared = true; return 1; } catch (...) { return 0; }
 }
 
 void nr_reset(nr_instance* inst) { if (inst) inst->module->reset(); }
@@ -67,7 +68,7 @@ void nr_process(nr_instance* inst, float* const* ch, int nch, int n, const float
 
 int nr_update_nonrealtime(nr_instance* inst) {
     if (!inst) return 0;
-    try { const std::lock_guard<std::mutex> lock(inst->background); return inst->module->updateNonRealtime() ? 1 : 0; } catch (...) { return 0; }
+    try { const std::lock_guard<std::mutex> lock(inst->background); return inst->prepared && inst->module->updateNonRealtime() ? 1 : 0; } catch (...) { return 0; }
 }
 int nr_latency_samples(const nr_instance* inst) { return inst ? inst->module->latencySamples() : 0; }
 double nr_tail_seconds(const nr_instance* inst) { return inst ? inst->module->tailSeconds() : 0.0; }

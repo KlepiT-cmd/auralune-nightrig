@@ -102,3 +102,13 @@ TEST("native ABI 2: song position, offline and the user's cabinet") {
     CHECK(nr_param_automatable(eq, -1) == 0);
     nr_destroy(eq);
 }
+
+TEST("native ABI: an update before the first prepare does nothing") {
+    for (int m = 0; m < nr_module_count(); ++m) {
+        nr_instance* a = nr_create(nr_module_id(m)); REQUIRE(a != nullptr);
+        CHECK(nr_update_nonrealtime(a) == 0);
+        CHECK(nr_prepare(a, 48000.0, 256, 2) == 1);
+        nr_update_nonrealtime(a);
+        nr_destroy(a);
+    }
+}

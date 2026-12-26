@@ -6,6 +6,7 @@
  *     from a non-audio thread, never concurrently with nr_prepare().
  *   - nr_update_nonrealtime() should be called periodically (e.g. 30 Hz) from a
  *     background thread; it performs kernel design / content loading.
+ *     Before the first nr_prepare() it does nothing.
  *     It waits for a running nr_prepare() and the other way round.
  *   - nr_prepare() returns 0 for a sample rate outside 8000..768000 Hz (or NaN),
  *     a block above 65536 samples or no channels; the instance stays as it was.
