@@ -60,7 +60,13 @@ Measured on synthesised drums only, with random pitch, bend, decay, click and di
 | snare rolls 100 / 70 ms apart | | 88 % / 55 % |
 
 Known limits: toms below about 165 Hz count as kicks, and higher ones often when another drum rings; a kick whose pitch falls slowly
-from above 200 Hz (bend time 45 ms) is taken for a tom; a deep snare with little noise counts as both; very long rooms cause false
+from above 200 Hz (bend time 45 ms) is taken for a tom.
+**Saturated or clipped kicks that start above about 200 Hz are often missed.** Light saturation is enough for some: a kick falling
+from 230 to 50 Hz in 25 ms is found every time when clean, 6 % of the time after `tanh` 0.7, and never from 0.8. Over random kicks
+that start at 180–350 Hz, "Kick" finds 100 % clean and 93 / 78 / 59 / 36 % after `tanh` 1 / 2 / 3 / 4. With strong saturation "Snare"
+answers them instead. Their overtones hide the falling pitch, and waiting longer for it would make the layer late. Kicks that start
+at 90–170 Hz are not affected. For such a kick on its own track, use "All hits".
+Also: Kick Punch tuned up by an octave, and a kick with a very loud click of 7 ms or more, are taken for snares; a deep snare with little noise counts as both; very long rooms cause false
 kicks. If a kind of drum is missed, Sense does not help: use "All hits", with the gate to keep other drums out. "All hits" answers
 hats too, and thins out in rolls faster than 100 ms. Switching the layer on during a held sound starts one hit.
 Nothing here has been tried on recorded drums.
