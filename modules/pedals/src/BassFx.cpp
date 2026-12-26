@@ -45,6 +45,7 @@ void NoteFollower::reset() noexcept {
     bands_ = {};
     count_ = pos_ = since_ = 0;
     target_ = now_ = 80.0;
+    g_[0] = g_[1] = 0.0;
     phase_ = level_ = voiced_ = power_ = 0.0;
     hears_ = false;
 }
@@ -153,7 +154,7 @@ void BassSynth::prepare(double sampleRate) noexcept {
     pull_ = rate(0.004, sr_);
 }
 
-void BassSynth::reset(bool on) noexcept { active_.setImmediate(on ? 1.0f : 0.0f); osc_ = env_ = s1_ = s2_ = 0.0; snap_ = true; }
+void BassSynth::reset(bool on, int type) noexcept { type_ = type; active_.setImmediate(on ? 1.0f : 0.0f); osc_ = env_ = s1_ = s2_ = 0.0; snap_ = true; }
 
 /** Band-limited step of a falling or rising edge at t = 0 (two-sample polynomial). */
 static double blep(double t, double dt) noexcept {
@@ -208,7 +209,7 @@ void EnvelopeFilter::prepare(double sampleRate) noexcept {
     release_ = rate(0.150, sr_);
 }
 
-void EnvelopeFilter::reset(bool on) noexcept { active_.setImmediate(on ? 1.0f : 0.0f); env_ = s1_ = s2_ = 0.0; snap_ = true; }
+void EnvelopeFilter::reset(bool on, int type) noexcept { type_ = type; active_.setImmediate(on ? 1.0f : 0.0f); env_ = s1_ = s2_ = 0.0; snap_ = true; }
 
 void EnvelopeFilter::process(double* x, const double* key, int n, bool on, int type, double hz, double sense, double resonance, double mix) noexcept {
     if (!active_.isSmoothing() && active_.current() <= 0.0f) {

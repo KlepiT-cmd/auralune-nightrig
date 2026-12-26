@@ -77,6 +77,19 @@ Strongest non-harmonic component below 20 kHz, relative to the strongest harmoni
 | Modern Bass Drive, Growl | −151 | −153 | −152 |
 | Modern Bass Drive, Crush | −104 | −148 | −149 |
 
+### Aliasing of the drives (1 kHz at −6 dBFS, all pedal knobs at 5, into the clean American Solid-State 83, 48 kHz)
+
+| Drive | Eco (4×) | Normal (8×) | Ultra (16×) |
+|---|---|---|---|
+| Warm Preamp, Round Overdrive | −148 or better | −147 or better | −152 or better |
+| Grind | −131 | −153 | −149 |
+| Wool Fuzz | −68 | −88 | −120 |
+| Ripped Fuzz | −63 | −70 | −85 |
+| Octave Growl | −58 | −71 | −94 |
+
+Ripped Fuzz misses the budget in Normal and Ultra, Octave Growl in every mode; their test limits are −55 / −65 / −80 dBc.
+Higher tones, higher Drive settings and other sample rates have not been recorded.
+
 Higher tones, higher gain, the drive pedals on top of a head and other sample rates have not been recorded.
 
 ## Latency and CPU

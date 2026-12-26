@@ -15,6 +15,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHIPPED = ["core", "modules", "wrappers", "ui", "presets", "content", "tools"]
+# "Acoustic" is also a make in BassNames.h, but too ordinary a word to search for: check it by eye.
 BRANDS = [
     "fender", "marshall", "vox", "mesa", "boogie", "prs", "peavey", "orange amp", "engl", "bogner", "soldano",
     "friedman", "dumble", "ampeg", "gallien", "hartke", "darkglass", "hiwatt", "laney", "roland", "boss ", "ibanez", "tube screamer", "electro-harmonix",

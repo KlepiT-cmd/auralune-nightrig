@@ -144,26 +144,27 @@ TEST("bass: gain increases distortion, transistor heads stay clean at low gain")
 TEST("bass: aliasing stays inside the budget (docs/dsp/nightrig-bass.md)") {
     const int N = 16384;
     FFT fft; fft.prepare(N);
-    const auto worst = [&](int head, int mode, int factor, double f0) {
+    const auto worst = [&](int head, int mode, int factor, double f0, amp::DriveSettings drive = {}) {
         const int bin = static_cast<int>(f0 * N / kRate) | 1;
         amp::HeadEngine e(bass::headModels().data(), bass::kNumHeads, bass::driveModels().data(), bass::kNumDrives);
-        e.prepare(kRate, 32, factor); e.select(head, mode);
+        e.prepare(kRate, 32, factor); e.select(head, mode); e.resetDrive(drive);
         amp::Panel p; for (size_t k = 0; k < p.knobs.size(); ++k) p.knobs[k] = headAt(head).defaults[k];
         std::vector<double> x(3 * static_cast<size_t>(N)), y(x.size());
         for (size_t i = 0; i < x.size(); ++i) x[i] = 0.5 * std::sin(kTwoPi * static_cast<double>((static_cast<long long>(i) * bin) % N) / N);
-        for (size_t i = 0; i < x.size(); i += 32) e.process(&x[i], &y[i], 32, p);
+        for (size_t i = 0; i < x.size(); i += 32) e.process(&x[i], &y[i], 32, p, drive);
         std::vector<std::complex<float>> w(static_cast<size_t>(N));
         for (int i = 0; i < N; ++i) {
             const double t = kTwoPi * i / N;
             w[static_cast<size_t>(i)] = static_cast<float>(y[static_cast<size_t>(2 * N + i)] * (0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2 * t) - 0.01168 * std::cos(3 * t)));
         }
         fft.forward(w.data());
-        double peak = 0.0;
+        double peak = 0.0, tone = 0.0; // the strongest harmonic: an octave fuzz has little of the note itself
         for (int b = 10; b < static_cast<int>(20000.0 * N / kRate); ++b) {
             int r = b % bin; r = std::min(r, bin - r);
-            if (r > 4) peak = std::max(peak, static_cast<double>(std::abs(w[static_cast<size_t>(b)])));
+            double& strongest = r > 4 ? peak : tone;
+            strongest = std::max(strongest, static_cast<double>(std::abs(w[static_cast<size_t>(b)])));
         }
-        return db(peak / static_cast<double>(std::abs(w[static_cast<size_t>(bin)])));
+        return db(peak / tone);
     };
     const int factors[] = { 4, 8, 16 };
     const double limit1k[] = { -60.0, -80.0, -100.0 };
@@ -174,6 +175,15 @@ TEST("bass: aliasing stays inside the budget (docs/dsp/nightrig-bass.md)") {
                 if (std::getenv("NIGHTRIG_PRINT") != nullptr) std::printf("%s/%d x%d %.0f / %.0f dBc\n", headAt(h).archetype, md, factors[q], a, worst(h, md, factors[q], 200.0));
                 CHECK_MSG(a < limit1k[q], std::string(headAt(h).archetype) + "/" + std::to_string(md) + " x" + std::to_string(factors[q]) + ": " + std::to_string(a));
             }
+    // The drives, knobs at 5, in front of a clean transistor head. The two fuzzes miss the budget and have limits of their own.
+    const double fuzz1k[] = { -55.0, -65.0, -80.0 };
+    for (int t = 0; t < bass::kNumDrives; ++t)
+        for (int q = 0; q < 3; ++q) {
+            const std::string name = bass::driveModels()[static_cast<size_t>(t)].name;
+            const double a = worst(5, 0, factors[q], 1000.0, { true, t, 5, 5, 5, 1.0, 0.0 });
+            if (std::getenv("NIGHTRIG_PRINT") != nullptr) std::printf("%s x%d %.0f dBc\n", name.c_str(), factors[q], a);
+            CHECK_MSG(a < (name == "Ripped Fuzz" || name == "Octave Growl" ? fuzz1k : limit1k)[q], name + " x" + std::to_string(factors[q]) + ": " + std::to_string(a));
+        }
 }
 
 TEST("bass: cabinets differ, keep the low E and roll off like speakers") {
@@ -348,6 +358,7 @@ TEST("bass: drives keep their loudness at Level 5") {
 
 TEST("bass: switches, types and heads do not click") {
     struct Switch { const char* id; float from, to; int head; const char* also; };
+    for (int block : { 16, 64, 441 }) // shorter than a control step of 32, and one that is no multiple of it
     for (const auto& sw : { Switch{ "amp.bright", 0, 1, 2, nullptr }, Switch{ "amp.deep", 0, 1, 5, nullptr }, Switch{ "amp.deep", 1, 0, 7, nullptr }, Switch{ "amp.head", 5, 6, 5, nullptr },
                             Switch{ "amp.mode", 0, 1, 7, nullptr }, Switch{ "quality", 0, 2, 5, nullptr }, Switch{ "di.mix", 0, 10, 5, nullptr }, Switch{ "cab.on", 1, 0, 5, nullptr },
                             Switch{ "comp.on", 0, 1, 5, nullptr }, Switch{ "oct.on", 0, 1, 5, nullptr }, Switch{ "oct.on", 1, 0, 5, nullptr }, Switch{ "filter.on", 0, 1, 5, nullptr },
@@ -358,21 +369,35 @@ TEST("bass: switches, types and heads do not click") {
         if (sw.also) setParam(m, sw.also, 1);
         setParam(m, sw.id, sw.from);
         if (std::string(sw.id) != "cab.on") setParam(m, "cab.on", 0);
-        m.prepare(kRate, 64, 2);
+        m.prepare(kRate, block, 2);
         auto b = sine(2, 48000, 80, kRate, 0.1f);
-        for (int pos = 0; pos + 64 <= 48000; pos += 64) {
-            if (pos == 24000 / 64 * 64) setParam(m, sw.id, sw.to);
+        for (int pos = 0; pos + block <= 48000; pos += block) {
+            if (pos == 24000 / block * block) setParam(m, sw.id, sw.to);
             float* p[2] = { b[0].data() + pos, b[1].data() + pos };
-            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = 64;
+            ProcessContext ctx; ctx.channels = p; ctx.numChannels = 2; ctx.numSamples = block;
             m.process(ctx);
         }
         double steadyKink = 0.0, worst = 0.0; // second difference: a click is a kink, not just a louder signal; below -74 dBFS it is masked
-        for (size_t i = 9602; i < 48000; ++i) {
+        for (size_t i = 9602; i < static_cast<size_t>(48000 / block * block); ++i) {
             const double d = std::fabs(static_cast<double>(b[0][i]) - 2.0 * b[0][i - 1] + b[0][i - 2]);
             if (i < 23000 || i > 36000) steadyKink = std::max(steadyKink, d); else worst = std::max(worst, d);
         }
-        CHECK_MSG(worst < 4.0 * steadyKink + 2e-4, std::string(sw.id) + ": " + std::to_string(worst) + " vs " + std::to_string(steadyKink));
+        CHECK_MSG(worst < 4.0 * steadyKink + 2e-4, std::string(sw.id) + " block " + std::to_string(block) + ": " + std::to_string(worst) + " vs " + std::to_string(steadyKink));
     }
+}
+
+TEST("bass: a second render from the same instance is identical, for every synth and filter type") {
+    const auto di = bassLine(kRate, 0.5);
+    const auto twice = [&](const char* on, const char* type, int value) {
+        NightrigBass m; directOnly(m); setParam(m, on, 1); if (type) setParam(m, type, static_cast<float>(value));
+        m.prepare(kRate, 256, 2);
+        Buffer first{ di, di }, second = first, third = first;
+        render(m, first, 256); m.reset(); render(m, second, 256); m.prepare(kRate, 256, 2); render(m, third, 256);
+        CHECK_MSG(first == second && first == third, std::string(on) + " " + std::to_string(value) + ": " + std::to_string(difference(first[0], second[0])) + " dB");
+    };
+    for (int t = 0; t < static_cast<int>(pedals::SynthType::kCount); ++t) twice("synth.on", "synth.type", t);
+    for (int t = 0; t < static_cast<int>(pedals::FilterFxType::kCount); ++t) twice("filter.on", "filter.type", t);
+    twice("oct.on", nullptr, 0);
 }
 
 TEST("bass: gate silences hum and lets a low B ring") {

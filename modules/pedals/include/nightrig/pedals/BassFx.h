@@ -55,7 +55,7 @@ enum class SynthType : int { Saw = 0, Square, SubSaw, Fat, kCount };
 class BassSynth {
 public:
     void prepare(double sampleRate) noexcept;
-    void reset(bool on) noexcept;
+    void reset(bool on, int type) noexcept;
     /** key: what the player plays; cutoff in Hz, sense, resonance and mix 0..10. */
     void process(double* x, const double* key, const double* phase, const double* level, const double* increment, int n, bool on, int type,
                  double cutoff, double sense, double resonance, double mix) noexcept;
@@ -72,7 +72,7 @@ enum class FilterFxType : int { LowUp = 0, BandUp, LowDown, kCount };
 class EnvelopeFilter {
 public:
     void prepare(double sampleRate) noexcept;
-    void reset(bool on) noexcept;
+    void reset(bool on, int type) noexcept;
     /** hz: resting frequency; sense, resonance and mix 0..10. */
     void process(double* x, const double* key, int n, bool on, int type, double hz, double sense, double resonance, double mix) noexcept;
 private:

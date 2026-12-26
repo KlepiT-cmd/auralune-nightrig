@@ -44,7 +44,7 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 - Torzításnál a *Clean Lows* tisztán hagyja a mélyet. A *Dry Lows* ugyanezt teszi a modulációval, a visszhanggal és a zengetővel.
 - Az *Octaver* és a *Synth* egyszerre egy hangot követ, akkordokat nem.
 - Ha a basszust az erősítő elől, mikrofonnal vetted fel, a *Factory sounds* listában a *Miked Amp* kezdetű hangzásokkal kezdj:
-  ezek nem tesznek rá még egy ládát. Mélyre hangolt basszusnál az *Octaver* részen inkább az *Up* gombot használd.
+  ezek nem tesznek rá még egy ládát (kivéve a *Miked Amp Growl Layer*, amely egy második, torzított erősítőt kever alá). Mélyre hangolt basszusnál az *Octaver* részen inkább az *Up* gombot használd.
 - A *Factory sounds* listában 28 kész hangzás van.
 
 ### Billentyűs hangszer a Nightrig Keys FX-be

@@ -173,8 +173,8 @@ void NightrigBass::reset() noexcept {
     comp_.reset(params_.getBool(idx_.compOn));
     follower_.reset();
     octaver_.reset(params_.getBool(idx_.octOn));
-    filter_.reset(params_.getBool(idx_.filterOn));
-    synth_.reset(params_.getBool(idx_.synthOn));
+    filter_.reset(params_.getBool(idx_.filterOn), params_.getInt(idx_.filterType));
+    synth_.reset(params_.getBool(idx_.synthOn), params_.getInt(idx_.synthType));
     di_.clear();
     chop_.reset(params_.getBool(idx_.chopOn), params_.getInt(idx_.chopType));
     modLows_.reset(); spaceLows_.reset();
@@ -238,6 +238,8 @@ void NightrigBass::processFront(int n) noexcept {
             follower_.push(key_[k]);
             phase_[k] = follower_.phase(); level_[k] = follower_.level(); increment_[k] = follower_.increment();
         }
+        // The fade-out below goes on from here, also after a block shorter than the arrays.
+        for (auto k = static_cast<size_t>(n); k < phase_.size(); ++k) { phase_[k] = follower_.phase(); level_[k] = follower_.level(); increment_[k] = follower_.increment(); }
         note_.store(follower_.level() > 1e-3 ? static_cast<float>(follower_.frequency()) : 0.0f, std::memory_order_relaxed);
     } else {
         for (int i = 0; i < n; ++i) { // fading out: keep the phase running
