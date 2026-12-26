@@ -24,6 +24,7 @@ TEST("shared: a bad song position or tempo does no lasting harm (NR2-01)") {
     const auto run = [](const char* id, int type, const Bad* bad) {
         auto m = createModule(std::string("nightrig.") + id); allOff(*m);
         for (const char* s : { "chop.on", "delay.on", "reverb.on" }) setParam(*m, s, 1);
+        if (m->params().indexOf("delay.sync") >= 0) setParam(*m, "delay.sync", 1);
         setParam(*m, "chop.type", static_cast<float>(type)); setParam(*m, "delay.mix", 4); setParam(*m, "reverb.mix", 4);
         m->prepare(kFs, 480, 2);
         auto b = sine(2, 3 * 48000, 440, kFs);
@@ -37,7 +38,7 @@ TEST("shared: a bad song position or tempo does no lasting harm (NR2-01)") {
         for (float v : b[0]) if (!std::isfinite(v)) return -1.0;
         return rms(b[0], 2 * 48000, 3 * 48000);
     };
-    const Bad cases[] = { { 120, nan }, { 120, inf }, { 120, -inf }, { 120, 1e300 }, { 120, 1e18 }, { nan, 0 }, { inf, 2 }, { nan, nan }, { -5, 2 } };
+    const Bad cases[] = { { 120, nan }, { 120, inf }, { 120, -inf }, { 120, 1e300 }, { 120, 1e18 }, { nan, 0 }, { inf, 2 }, { nan, nan }, { -5, 2 }, { 1e-307, 2 } };
     for (const char* id : kEffects) for (int type = 0; type < 4; ++type) {
         const double clean = run(id, type, nullptr);
         CHECK(clean > 0.01);
@@ -103,4 +104,32 @@ TEST("shared: every factory preset names every parameter (NR2-11)") {
         ++seen;
     }
     CHECK(seen >= 63);
+}
+
+TEST("shared: loudness match works for same and opposite polarity stereo (NR2-02)") {
+    for (const char* id : kEffects) for (bool opposite : { false, true }) {
+        auto m = createModule(std::string("nightrig.") + id); allOff(*m);
+        setParam(*m, "out.gain", 12); setParam(*m, "match", 1);
+        m->prepare(kFs, 256, 2);
+        auto b = noise(2, 96000, 4242, 0.1f);
+        for (size_t i = 0; i < b[0].size(); ++i) b[1][i] = opposite ? -b[0][i] : b[0][i];
+        const auto x = b;
+        render(*m, b, 256);
+        for (size_t c = 0; c < 2; ++c) CHECK_MSG(std::fabs(db(rms(b[c], 72000) / rms(x[c], 72000))) <= 0.2, std::string(id) + (opposite ? " opposite" : " same"));
+    }
+}
+
+TEST("shared: the first render with the chopper on equals the later ones") {
+    for (const char* id : kEffects) for (int rate = 0; rate < 6; ++rate) {
+        auto m = createModule(std::string("nightrig.") + id); allOff(*m);
+        setParam(*m, "chop.on", 1); setParam(*m, "chop.rate", static_cast<float>(rate));
+        std::vector<float> first;
+        for (int pass = 0; pass < 2; ++pass) {
+            m->prepare(kFs, 512, 1);
+            auto b = sine(1, 9600, 440, kFs);
+            render(*m, b, 512);
+            if (pass == 0) first = b[0];
+            else CHECK_MSG(b[0] == first, std::string(id) + " rate " + std::to_string(rate));
+        }
+    }
 }

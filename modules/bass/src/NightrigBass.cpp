@@ -99,7 +99,7 @@ NightrigBass::NightrigBass() : params_(makeSpecs()), engine_(headModels().data()
 double NightrigBass::delaySeconds(double bpm) const noexcept {
     const double beats = kEchoBeats[params_.getInt(idx_.delaySync)];
     if (beats <= 0.0) return params_.get(idx_.delayTime) * 0.001;
-    double t = beats * 60.0 / (bpm > 0.0 ? bpm : kFallbackBpm);
+    double t = beats * 60.0 / (bpm > 0.001 ? bpm : kFallbackBpm);
     while (t > pedals::Delay::kMaxSeconds) t *= 0.5; // very slow songs: stay on the grid
     return t;
 }

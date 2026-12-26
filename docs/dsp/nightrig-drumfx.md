@@ -37,13 +37,32 @@ that are switched on when it is chosen.
 - **Lo-fi, chop, modulation:** see `nightrig-keysfx.md` and `nightrig-pedals.md`.
 
 ### How the layer tells the drums apart
-"All hits" answers at once. "Kick" and "Snare" first listen for 4.5 ms and compare what grew below 90 Hz, at 150–600 Hz, at 1–5 kHz
-and above 7 kHz. A kick has more low end than body, a snare has noise on top of a body, a hat has no body.
-The layer therefore arrives 4–5 ms after the drum in these two settings.
+"All hits" answers at once. "Kick" and "Snare" first listen for 4.5 ms and compare what the hit added below 90 Hz (low), at
+150–600 Hz (body) and at 1–5 kHz (noise), each as rms:
 
-On the two synthesised kits used for tuning, every kick and snare was found and hats were ignored (tested for one of them). Known limits:
-low toms count as kicks, high toms can count as snares, and a snare played exactly together with a kick can be missed.
-Real kits differ more than these two; expect to adjust Sense.
+| Setting | Rule |
+|---|---|
+| Kick | low > 0.7 · body + 0.9 · noise, and body > 0.15 · low |
+| Snare | body > noise > 0.06 · body + 0.14 · low |
+| both | body > 10 % of the whole signal (a hat has none) |
+
+A kick still rings below 90 Hz when the next one comes, and 4.5 ms are too short to see a new swing on top of the old one. The
+detector therefore carries the old swing on as a sine, from 1.5 ms before the onset, and only counts what differs from it.
+The band filters have the same curve at every sample rate. The layer arrives 4–5 ms after the drum in these two settings.
+
+Measured on synthesised drums only (5 kick lengths, 5 snares, 6 grooves, the 192 kHz ones resampled):
+
+| Material | Found |
+|---|---|
+| Kicks 110 ms apart or more, decay constant up to 0.15 s, "Kick" and "All hits" | 99–100 % |
+| Kicks 110–125 ms apart, decay constant 0.25 s (still 60 % as loud when the next comes), "Kick" | 92–99 % |
+| Snare rolls 100 ms apart, "All hits" / "Snare" | 99 % / 91 % |
+| Snare rolls 70 ms apart, "All hits" / "Snare" | 77 % / 71 % |
+| Grooves at 100–170 bpm, 48 and 192 kHz, "Kick" / "Snare" | all kicks / all snares; up to 3 kicks in 64 also counted as snare |
+
+Known limits: toms below about 180 Hz count as kicks, some toms count as snares, a deep snare with little noise counts as both or is
+missed, and a snare played exactly together with a kick is often missed. "All hits" answers hats too. Rolls faster than 100 ms
+thin out. Switching the layer on during a held sound starts one hit. Real kits differ more than these; expect to adjust Sense.
 
 ## Gain staging
 Starter sounds are within ±4 dB of the input for a kit peaking about −6 dBFS, factory presets within ±6 dB (tested with the gate
