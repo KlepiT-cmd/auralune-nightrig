@@ -440,7 +440,7 @@ TEST("vocalfx: changing the sample rate of a used instance equals a fresh one") 
 }
 
 TEST("vocalfx: the reported tail covers the ringing effects") {
-    NightrigVocalFx m; neutral(m); const double idle = m.tailSeconds(); CHECK(idle < 0.1);
+    NightrigVocalFx m; neutral(m); const double idle = m.tailSeconds(); CHECK(idle < 0.2);
     setParam(m, "reverb.on", 1); setParam(m, "reverb.decay", 4); CHECK_NEAR(m.tailSeconds(), idle + 4.0, 0.01); setParam(m, "reverb.on", 0);
     setParam(m, "delay.on", 1); setParam(m, "delay.sync", 1); setParam(m, "delay.feedback", 5); CHECK(m.tailSeconds() > idle + 4.0);
 }

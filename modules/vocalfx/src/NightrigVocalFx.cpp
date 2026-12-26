@@ -114,7 +114,7 @@ pedals::DriveSection::Settings NightrigVocalFx::driveSettings() const noexcept {
 }
 
 double NightrigVocalFx::tailSeconds() const noexcept {
-    double tail = 0.05;
+    double tail = 0.13; // drive filters at full gain, flanger and the spread of the reverb
     if (params_.getBool(idx_.harmonyOn)) tail += 0.05;
     if (params_.getBool(idx_.robotOn)) tail += 0.02 * std::pow(40.0, params_.get(idx_.robotSmear) * 0.1);
     if (params_.getBool(idx_.doubleOn)) tail += 0.1;
