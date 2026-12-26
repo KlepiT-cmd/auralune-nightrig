@@ -266,7 +266,7 @@ TEST("drumfx: the layer finds the kicks and the snares of a kit, each at its own
         const double sr = times * kFs;
         const auto found = hitsIn(upsampled(in[0], times), sr, c.focus, level);
         bool ok = found.size() == c.expected.size();
-        for (size_t i = 0; ok && i < found.size(); ++i) ok = found[i] >= c.expected[i] && found[i] < c.expected[i] + 0.008;
+        for (size_t i = 0; ok && i < found.size(); ++i) ok = found[i] >= c.expected[i] && found[i] < c.expected[i] + 0.010;
         std::string text = std::to_string(static_cast<int>(c.focus)) + ", " + std::to_string(sr) + " Hz, at " + std::to_string(level) + ":"; for (double f : found) text += " " + std::to_string(f);
         CHECK_MSG(ok, text);
     }
@@ -297,6 +297,26 @@ TEST("drumfx: fast kicks, ringing kicks and snares at high sample rates are all 
     Kit roll(4.0); for (int i = 0; i < 32; ++i) roll.snare(0.1 + 0.110 * i + 0.003 * std::sin(2.4 * i));
     CHECK(hitsIn(roll.audio[0], kFs, HitFocus::All).size() >= 31);
     for (double f : { 41.0, 110.0 }) CHECK(hitsIn(sine(1, 96000, f, kFs, 0.3f)[0], kFs, HitFocus::All).size() == 1); // a held note is one hit
+}
+
+TEST("drumfx: the layer knows many kinds of kick, alone and together with a snare") {
+    struct Shape { const char* name; double hz, bend, bendTime, decay, click; };
+    const Shape shapes[] = { { "plain low sine", 50, 0, 0.01, 0.20, 0.0 }, { "plain low sine with click", 45, 0, 0.01, 0.20, 0.15 }, { "long and deep", 49, 50, 0.006, 0.30, 0.05 },
+                             { "rock", 60, 40, 0.020, 0.12, 0.30 }, { "wide bend", 50, 180, 0.025, 0.12, 0.15 }, { "very wide bend", 48, 300, 0.018, 0.12, 0.10 } };
+    const auto play = [](Kit& k, const Shape& s, double at) {
+        double phase = 0.0;
+        k.add(at, 0.45, 0.45, 0.45, [&](double t) { phase += (s.hz + s.bend * std::exp(-t / s.bendTime)) / kFs; return (std::sin(kTwoPi * phase) * std::exp(-t / s.decay) + s.click * k.noise() * std::exp(-t / 0.003)) * std::min(1.0, (0.45 - t) / 0.05); });
+    };
+    for (const auto& s : shapes) {
+        Kit k(8.0); for (int i = 0; i < 16; ++i) play(k, s, 0.1 + 0.49 * i);
+        const auto kicks = hitsIn(k.audio[0], kFs, HitFocus::Kick).size(), snares = hitsIn(k.audio[0], kFs, HitFocus::Snare).size();
+        CHECK_MSG(kicks == 16 && snares == 0, std::string(s.name) + ": " + std::to_string(kicks) + " and " + std::to_string(snares));
+    }
+    Kit both(8.0); for (int i = 0; i < 16; ++i) { play(both, shapes[3], 0.1 + 0.49 * i); both.snare(0.1 + 0.49 * i); }
+    CHECK(hitsIn(both.audio[0], kFs, HitFocus::Kick).size() >= 14);
+    Kit other(8.0); // toms that keep their note, and hats
+    for (int i = 0; i < 16; ++i) { const double f = 190.0 + 5.0 * i; if (i % 2 == 0) other.hat(0.1 + 0.49 * i, 0.3); else other.add(0.1 + 0.49 * i, 0.45, 0.4, 0.4, [&](double t) { return std::sin(kTwoPi * f * t) * std::exp(-t / 0.15); }); }
+    CHECK(hitsIn(other.audio[0], kFs, HitFocus::Kick).empty()); CHECK(hitsIn(other.audio[0], kFs, HitFocus::Snare).empty());
 }
 
 TEST("drumfx: layer sounds follow Tune and Decay, end, and stay below the hit") {

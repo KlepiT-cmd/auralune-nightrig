@@ -13,85 +13,119 @@ static double lowpass(double hz, double fs) noexcept { return 1.0 - std::exp(-kT
 static double share(double hz, double fs) noexcept { const double g = std::tan(kPi * std::min(hz / fs, 0.45)); return g / (1.0 + g); }
 
 void HitDetector::prepare(double sampleRate) noexcept {
-    cut_ = { share(90.0, sampleRate), share(150.0, sampleRate), share(600.0, sampleRate), share(1000.0, sampleRate), share(5000.0, sampleRate) };
+    cut_ = { share(15.0, sampleRate), share(600.0, sampleRate), share(150.0, sampleRate), share(1000.0, sampleRate), share(5000.0, sampleRate) };
     up_ = rate(0.0003, sampleRate); down_ = rate(0.040, sampleRate);
-    follow_ = rate(0.008, sampleRate); settle_ = rate(0.010, sampleRate);
-    turn_ = kTwoPi / sampleRate;
-    back_ = std::min(static_cast<int>(0.0015 * sampleRate), static_cast<int>(lows_.size()) - 2);
-    skip_ = static_cast<int>(0.0015 * sampleRate);
-    decide_ = skip_ + static_cast<int>(0.003 * sampleRate);
-    rest_ = static_cast<int>(0.055 * sampleRate);
-    listen_ = static_cast<int>(0.012 * sampleRate);
+    follow_ = rate(0.008, sampleRate); settle_ = rate(0.010, sampleRate); forget_ = rate(0.100, sampleRate);
+    turn_ = kTwoPi / sampleRate; lowCut_ = share(90.0, sampleRate);
+    const auto samples = [&](double seconds) { return std::max(1, static_cast<int>(seconds * sampleRate)); };
+    step_ = std::min(samples(0.00025), 160);
+    back_ = std::min(samples(0.0015), static_cast<int>(past_.size()) - 2);
+    skip_ = samples(0.0015); window_ = samples(0.003); later_ = samples(0.0050);
+    rest_ = samples(0.055); watch_ = samples(0.012);
     reset();
 }
 
 void HitDetector::reset() noexcept {
-    z_ = {}; level_ = {}; before_ = {}; energy_ = {}; start_ = {}; sum_ = {};
-    lows_.fill(0.0); at_ = 0;
-    lowEnergy_ = lowSpeed_ = ringX_ = ringY_ = 0.0;
-    strength_ = peak_ = 0.0;
-    wait_ = quiet_ = track_ = 0;
+    z_ = {}; level_ = {}; before_ = {}; lately_ = {}; past_ = {}; fresh_ = {}; sums_ = {}; first_ = {};
+    at_ = 0; age_ = -1;
+    deepEnergy_ = deepSpeed_ = noiseEnergy_ = noiseBefore_ = swingBefore_ = ringX_ = ringY_ = strength_ = peak_ = 0.0;
+    quiet_ = track_ = 0;
 }
 
-/** What the hit added to the low end, the body and the noise, each as rms. See the table in the docs.
-    A kick has more low end than body, a snare brings noise on top of a body, a hat has no body. */
-bool HitDetector::matches(HitFocus focus) const noexcept {
-    std::array<double, kBands> rise{};
-    for (size_t b = 1; b < rise.size(); ++b) rise[b] = std::sqrt(std::max(0.0, sum_[b] / (decide_ - skip_) - start_[b]));
-    const double low = rise[1], body = rise[2], noise = rise[3];
-    if (body < 0.1 * std::sqrt(sum_[0] / (decide_ - skip_))) return false; // a hat, or a flutter in something that is dying away
-    if (focus == HitFocus::Kick) return body > 0.15 * low && noise < low && low > 0.7 * body + 0.9 * noise;
-    return body > noise && noise > 0.06 * body + 0.14 * low;
+HitDetector::Reading HitDetector::reading() const noexcept {
+    const auto rms = [&](double sum) { return std::sqrt(std::max(0.0, sum / window_)); };
+    // Teager energy of a sine: (amplitude * sin w)^2 at any phase; that of its slope is larger by (2 sin(w/2))^2.
+    const double w = sums_.swing > 0.0 && sums_.swingFast > 0.0 ? 2.0 * std::asin(std::min(1.0, 0.5 * std::sqrt(sums_.swingFast / sums_.swing))) : 0.0;
+    return { rms(sums_.all), rms(sums_.deep), rms(sums_.low), rms(sums_.body), rms(sums_.noise - window_ * noiseBefore_), swingBefore_, w / (turn_ * step_) };
+}
+
+/** A snare is noisy, a hat is nothing but noise. A kick is not; it is low, or becomes lower while a tom keeps its note.
+    What the first window leaves open is decided in the second one, when the click of a kick is over. */
+HitDetector::Verdict HitDetector::judge(HitFocus focus, const Reading& now, const Reading* before) noexcept {
+    if (focus == HitFocus::Kick && now.deep < 0.55 * now.swing) return Verdict::No; // only the drum before, which never dies away quite like a sine
+    const bool deepUnderNoise = now.noise > 0.06 * now.deep && now.low > 0.5 * now.body + 0.9 * now.noise; // a kick together with a snare or a hat
+    if (before != nullptr) {
+        if (focus == HitFocus::Snare) return now.noise > 0.15 * now.body && now.hz > 160.0 ? Verdict::Yes : Verdict::No;
+        return deepUnderNoise || (now.noise < 0.2 * now.body && (now.hz < 150.0 || now.hz < 0.95 * before->hz)) ? Verdict::Yes : Verdict::No;
+    }
+    if (now.noise > now.deep || now.deep < 0.2 * now.all) return Verdict::No;
+    if (now.deep > 2.5 * now.all) return Verdict::No; // the drum before was cut off: only its missing swing is left
+    if (focus == HitFocus::Snare) {
+        if (now.noise > 0.25 * now.deep && now.hz > 180.0) return Verdict::Yes;
+        return now.noise > 0.12 * now.body ? Verdict::Later : Verdict::No;
+    }
+    return deepUnderNoise || (now.noise < 0.1 * now.deep && now.hz < 165.0) ? Verdict::Yes : Verdict::Later;
+}
+
+void HitDetector::listen(double deep, const std::array<double, kBands>& band) noexcept {
+    const auto fresh = [&](int ago) { return fresh_[(at_ - static_cast<unsigned>(ago)) % fresh_.size()]; };
+    const double y0 = deep, y1 = fresh(step_), y2 = fresh(2 * step_), y3 = fresh(3 * step_);
+    const double d0 = y0 - y1, d1 = y1 - y2, d2 = y2 - y3;
+    sums_.all += band[All] * band[All]; sums_.noise += band[Noise] * band[Noise]; sums_.deep += deep * deep;
+    sums_.low += low_ * low_; sums_.body += body_ * body_;
+    sums_.swing += y1 * y1 - y0 * y2; sums_.swingFast += d1 * d1 - d0 * d2;
 }
 
 bool HitDetector::process(double x, HitFocus focus, double threshold) noexcept {
-    // Four readings: everything, below 90 Hz, 150..600 Hz and 1..5 kHz; two poles each.
     size_t used = 0;
     const auto pole = [&](double v, double a) { auto& z = z_[used++]; const double d = a * (v - z), y = z + d; z = y + d; return y; };
     const auto low = [&](double v, double a) { return pole(pole(v, a), a); };
     const auto high = [&](double v, double a) { v -= pole(v, a); return v - pole(v, a); };
-    std::array<double, kBands> band{ x, low(x, cut_[0]), low(high(x, cut_[1]), cut_[2]), low(high(x, cut_[3]), cut_[4]) };
+    x -= pole(x, cut_[0]); // no direct current
+    const double deep = low(x, cut_[1]);
+    const std::array<double, kBands> band{ x, high(deep, cut_[2]), low(high(x, cut_[3]), cut_[4]) };
     for (size_t b = 0; b < level_.size(); ++b) {
         const double v = std::fabs(band[b]);
         level_[b] += (v > level_[b] ? up_ : down_) * (v - level_[b]);
         before_[b] = std::min(level_[b], before_[b] + follow_ * (level_[b] - before_[b]));
+        lately_[b] = std::max(before_[b], lately_[b] * (1.0 - forget_));
     }
-    const auto rises = [&](size_t b) { return level_[b] > 1.7 * before_[b] && level_[b] > 0.08 * level_[0]; };
-    const bool onset = quiet_ == 0 && wait_ == 0 && level_[0] > threshold
-                       && (rises(0) || rises(2) || rises(3)); // over a ringing kick the next hit shows above the low end first
+    const auto rises = [&](size_t b) { return level_[b] > 1.7 * (b == All ? before_[b] : lately_[b]) && level_[b] > 0.08 * level_[All]; };
+    const bool onset = quiet_ == 0 && age_ < 0 && level_[All] > threshold
+                       && (rises(All) || rises(Body) || rises(Noise)); // over a ringing kick the next hit shows above the low end first
     if (quiet_ > 0) --quiet_;
-    if (track_ > 0) { --track_; strength_ = std::max(strength_, level_[0]); }
+    if (track_ > 0) { --track_; strength_ = std::max(strength_, level_[All]); }
+    const auto past = [&](int ago) { return past_[(at_ - static_cast<unsigned>(ago)) % past_.size()]; };
     bool hit = false;
     if (onset) {
-        peak_ = level_[0];
+        peak_ = level_[All];
         if (focus == HitFocus::All) hit = true;
         else {
-            wait_ = decide_; start_ = energy_; sum_ = {};
-            // The low end of the drum before still swings, slower than this decision takes. It goes on as a sine from
-            // a moment before the onset, which is noticed late; only what differs from that sine belongs to the new hit.
-            const double w = std::clamp(std::sqrt(lowSpeed_ / (lowEnergy_ + 1e-20)), 30.0 * turn_, 120.0 * turn_);
-            const auto past = [&](int ago) { return lows_[(at_ - static_cast<unsigned>(ago)) % lows_.size()]; };
+            age_ = 0; sums_ = {}; fresh_ = {}; split_ = {}; noiseBefore_ = noiseEnergy_; swingBefore_ = std::sqrt(deepEnergy_);
+            // The drum before still swings, slower than this decision takes. It goes on as a sine from a moment before
+            // the onset, which is noticed late; only what differs from that sine belongs to the new hit.
+            const double w = std::clamp(std::sqrt(deepSpeed_ / (deepEnergy_ + 1e-20)), 30.0 * turn_, 250.0 * turn_);
             const double x0 = past(back_), y0 = (past(back_) - past(back_ + 1)) / w, c = std::cos(w * back_), sn = std::sin(w * back_);
             ringX_ = x0 * c + y0 * sn; ringY_ = y0 * c - x0 * sn;
-            ringCos_ = std::cos(w); ringSin_ = std::sin(w); start_[1] = 0.0;
+            ringCos_ = std::cos(w); ringSin_ = std::sin(w);
         }
     }
-    const double slope = band[1] - lows_[(at_ - 1u) % lows_.size()];
-    lows_[at_++ % lows_.size()] = band[1];
-    lowEnergy_ += settle_ * (band[1] * band[1] - lowEnergy_); lowSpeed_ += settle_ * (slope * slope - lowSpeed_);
-    for (size_t b = 0; b < energy_.size(); ++b) energy_[b] += settle_ * (band[b] * band[b] - energy_[b]);
-    if (!onset && wait_ > 0) {
-        peak_ = std::max(peak_, level_[0]);
-        const double next = ringX_ * ringCos_ + ringY_ * ringSin_;
+    const double slope = deep - past(1);
+    deepEnergy_ += settle_ * (deep * deep - deepEnergy_); deepSpeed_ += settle_ * (slope * slope - deepSpeed_);
+    noiseEnergy_ += settle_ * (band[Noise] * band[Noise] - noiseEnergy_);
+    if (age_ >= 0) {
+        peak_ = std::max(peak_, level_[All]);
+        const double fresh = deep - ringX_, next = ringX_ * ringCos_ + ringY_ * ringSin_;
         ringY_ = ringY_ * ringCos_ - ringX_ * ringSin_; ringX_ = next;
-        band[1] -= next;
-        if (wait_ <= decide_ - skip_) for (size_t b = 0; b < sum_.size(); ++b) sum_[b] += band[b] * band[b];
-        if (--wait_ == 0) {
-            hit = matches(focus);
+        fresh_[at_ % fresh_.size()] = fresh;
+        used = 0;
+        const auto split = [&](double v, double a) { auto& z = split_[used++]; const double d = a * (v - z), y = z + d; z = y + d; return y; };
+        low_ = split(split(fresh, lowCut_), lowCut_);                          // below 90 Hz
+        body_ = fresh - split(fresh, cut_[2]); body_ -= split(body_, cut_[2]); // above 150 Hz
+        const bool second = age_ >= later_;
+        const int start = second ? later_ : skip_;
+        if (age_ >= start && age_ < start + window_) listen(fresh, band);
+        if (++age_ == start + window_) {
+            const Reading now = reading();
+            const auto verdict = judge(focus, now, second ? &first_ : nullptr);
+            hit = verdict == Verdict::Yes;
+            if (verdict != Verdict::Later) age_ = -1;
+            first_ = now; sums_ = {};
             quiet_ = rest_ / 5; // not this drum: look again soon
         }
     }
-    if (hit) { strength_ = peak_; track_ = listen_; quiet_ = rest_; }
+    past_[at_++ % past_.size()] = deep;
+    if (hit) { strength_ = peak_; track_ = watch_; quiet_ = rest_; }
     return hit;
 }
 
