@@ -52,8 +52,8 @@ public:
     static constexpr double kMaxSeconds = 1.5;
     void prepare(double sampleRate);
     void reset(bool on, double seconds) noexcept;
-    /** feedback, tone and mix 0..1. */
-    void process(float* const* ch, int nch, int n, bool on, double seconds, double feedback, double tone, double mix, bool pingPong) noexcept;
+    /** feedback, tone and mix 0..1. gate: gain for the audible repeats, one per sample; nullptr = open. */
+    void process(float* const* ch, int nch, int n, bool on, double seconds, double feedback, double tone, double mix, bool pingPong, const float* gate = nullptr) noexcept;
     bool ringing() const noexcept { return tail_ > 0.0; }
 private:
     void clear() noexcept;

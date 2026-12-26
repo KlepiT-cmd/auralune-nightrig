@@ -29,7 +29,12 @@ target_include_directories(nightrig_drumfx PUBLIC drumfx/include)
 target_link_libraries(nightrig_drumfx PUBLIC nightrig_core nightrig_pedals)
 nightrig_set_warnings(nightrig_drumfx)
 
+add_library(nightrig_vocalfx STATIC vocalfx/src/NightrigVocalFx.cpp vocalfx/src/PitchEngine.cpp vocalfx/src/VocalVoice.cpp vocalfx/src/VoiceFx.cpp)
+target_include_directories(nightrig_vocalfx PUBLIC vocalfx/include)
+target_link_libraries(nightrig_vocalfx PUBLIC nightrig_core nightrig_pedals)
+nightrig_set_warnings(nightrig_vocalfx)
+
 add_library(nightrig_modules STATIC registry/src/Registry.cpp)
 target_include_directories(nightrig_modules PUBLIC registry/include)
-target_link_libraries(nightrig_modules PUBLIC nightrig_eq nightrig_amp nightrig_keysfx nightrig_drumfx)
+target_link_libraries(nightrig_modules PUBLIC nightrig_eq nightrig_amp nightrig_keysfx nightrig_drumfx nightrig_vocalfx)
 nightrig_set_warnings(nightrig_modules)
