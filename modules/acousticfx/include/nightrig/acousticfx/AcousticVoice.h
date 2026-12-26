@@ -67,7 +67,7 @@ public:
     /** mix 0..1; both sides share one gain. */
     void process(double* const* ch, int nch, int n, bool on, double timeMs, double mix) noexcept;
 private:
-    double sr_ = 48000.0, fast_ = 0.0, slow_ = 0.0, position_ = 0.0;
+    double sr_ = 48000.0, fast_ = 0.0, slow_ = 0.0, whole_ = 0.0, position_ = 0.0; // fast, slow: overtones; whole: all of it
     double fastUp_ = 0.0, fastDown_ = 0.0, slowUp_ = 0.0, slowDown_ = 0.0;
     double overtones_ = 0.0;
     std::array<std::array<double, 2>, 2> last_{};

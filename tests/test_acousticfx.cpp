@@ -168,6 +168,13 @@ TEST("acousticfx: the swell hides the pick and lets the note rise") {
     }
 }
 
+TEST("acousticfx: the swell stays open while a dark low note rings on") {
+    Buffer in(1, std::vector<float>(192000)); // hardly any overtones, clean track
+    for (size_t i = 0; i < in[0].size(); ++i) { const double t = static_cast<double>(i) / kFs; in[0][i] = static_cast<float>(0.2 * std::min(1.0, t / 0.002) * std::exp(-t / 1.5) * std::sin(kTwoPi * 82.4 * t)); }
+    const auto out = run({ { "swell.on", 1 }, { "swell.time", 400 } }, in), off = run({}, in);
+    for (size_t at = 36000; at + 4800 <= in[0].size(); at += 4800) { const double change = db(rms(out[0], at, at + 4800) / rms(off[0], at, at + 4800)); CHECK_MSG(change > -0.5, std::to_string(static_cast<double>(at) / kFs) + " s: " + std::to_string(change)); }
+}
+
 TEST("acousticfx: bodies resonate where they should, scale with Size and stay as loud as the string") {
     const auto in = strum();
     for (int t = 0; t < kNumBodies; ++t) {
@@ -235,6 +242,27 @@ TEST("acousticfx: resonant strings ring in tune after the note, follow Key and D
     }
     const auto held = run({ { "strings.on", 1 }, { "strings.type", 0 }, { "strings.key", 9 }, { "strings.decay", 12 }, { "strings.level", 10 } }, sine(1, 480000, a3, kFs, 0.3f));
     CHECK_MSG(rms(held[0], 400000) < 0.55, std::to_string(rms(held[0], 400000)));
+}
+
+TEST("acousticfx: resonant strings die away in every key and tuning at the longest Decay") {
+    for (int tuning = 0; tuning < 5; ++tuning) for (int key = 0; key < 12; ++key) {
+        SympatheticStrings strings; strings.prepare(kFs); strings.reset(true, tuning, key);
+        auto b = noise(1, 10 * 48000, 7, 0.5f); std::fill(b[0].begin() + 14400, b[0].end(), 0.0f);
+        for (int pos = 0; pos < 10 * 48000; pos += 480) { float* p = b[0].data() + pos; strings.process(&p, 1, 480, true, tuning, key, 12.0, 0.5 * (key % 3), 1.0); }
+        const double fall = db(rms(b[0], 8 * 48000, 10 * 48000) / rms(b[0], 3 * 48000, 5 * 48000));
+        CHECK_MSG(fall < -15.0, "tuning " + std::to_string(tuning) + " key " + std::to_string(key) + ": " + std::to_string(fall) + " dB in 5 s");
+    }
+}
+
+TEST("acousticfx: every factory sound falls silent after the playing") {
+    for (const auto& file : std::filesystem::directory_iterator(std::string(NIGHTRIG_PRESET_DIR) + "/acousticfx")) {
+        std::ifstream f(file.path()); std::stringstream text; text << f.rdbuf();
+        NightrigAcousticFx m; REQUIRE(m.loadState(text.str()).ok);
+        auto b = phraseFor(m.params().getInt(m.params().indexOf("instrument.type"))); for (auto& c : b) c.resize(16 * 48000, 0.0f);
+        m.prepare(kFs, 512, 2); render(m, b, 512);
+        const double playing = rms(b[0], 0, 4 * 48000), early = rms(b[0], 6 * 48000, 8 * 48000), late = rms(b[0], 14 * 48000, 16 * 48000);
+        CHECK_MSG(late < 1e-6 || (late < 0.1 * early && late < 0.03 * playing), file.path().filename().string() + ": " + std::to_string(db(late / playing)) + " dB of the playing, " + std::to_string(db(late / early)) + " in 8 s");
+    }
 }
 
 TEST("acousticfx: the ensemble spreads one player into many without changing the pitch or the level") {

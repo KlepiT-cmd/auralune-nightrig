@@ -166,7 +166,7 @@ void Swell::prepare(double sampleRate) noexcept {
 
 void Swell::reset(bool on) noexcept {
     active_.setImmediate(on ? 1.0f : 0.0f);
-    fast_ = slow_ = position_ = 0.0;
+    fast_ = slow_ = whole_ = position_ = 0.0;
     last_ = {};
     rest_ = 0; closing_ = false; armed_ = snap_ = true;
 }
@@ -177,19 +177,21 @@ void Swell::process(double* const* ch, int nch, int n, bool on, double timeMs, d
     if (snap_) { mix_.setImmediate(mix_.target()); snap_ = false; }
     const double rise = 1.0 / (timeMs * 0.001 * sr_), drop = 1.0 / (0.004 * sr_);
     for (int i = 0; i < n; ++i) {
-        double level = 0.0;
+        double level = 0.0, whole = 0.0;
         for (int c = 0; c < nch; ++c) { // a new note shows in its overtones, also over a ringing one
             auto& z = last_[static_cast<size_t>(c)];
             z[0] += overtones_ * (ch[c][i] - z[0]);
             const double high = ch[c][i] - z[0];
             z[1] += overtones_ * (high - z[1]);
             level = std::max(level, std::fabs(high - z[1]));
+            whole = std::max(whole, std::fabs(ch[c][i]));
         }
+        whole_ += (whole > whole_ ? fastUp_ : slowDown_) * (whole - whole_);
         fast_ += (level > fast_ ? fastUp_ : fastDown_) * (level - fast_);
         slow_ += (level > slow_ ? slowUp_ : slowDown_) * (level - slow_);
         if (rest_ > 0) --rest_;
         if (fast_ < 2.0 * slow_) armed_ = true;                      // the last note has settled
-        if (slow_ < 1.5e-4 && fast_ < 1.5e-4) closing_ = true;           // silence: wait closed for the next note
+        if (slow_ < 1.5e-4 && fast_ < 1.5e-4 && whole_ < 3e-4) closing_ = true;           // silence, not just a dark note: wait closed for the next one
         else if (closing_ && position_ <= 0.0) closing_ = false;
         if (armed_ && rest_ == 0 && fast_ > 6e-4 && fast_ > 2.6 * slow_) { closing_ = true; armed_ = false; rest_ = static_cast<int>(0.06 * sr_); }
         position_ = std::clamp(position_ + (closing_ ? -drop : rise), 0.0, 1.0);

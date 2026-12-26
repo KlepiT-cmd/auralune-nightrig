@@ -23,6 +23,7 @@ switched on when one is chosen.
 
 ## Effects
 - **Swell:** each new note fades in over Time (20–2000 ms). Notes are found in the overtones, so a pluck over a ringing chord counts.
+  Notes less than about 0.25 s apart can share one swell: it is meant for slow playing.
 - **Body:** 24 resonances for one of ten bodies. The five lowest follow rounded, published typical values for that kind of instrument;
   the field above is generated. Size moves all of them (0 = an octave up, 10 = an octave down), Ring sharpens them. No impulse
   responses, no recordings. Meant for dry pickups and thin recordings.
@@ -31,6 +32,8 @@ switched on when one is chosen.
 - **Drive:** Ribbon Mic, Tube Mic, Bullet Mic, Folk Amp, run by `pedals::DriveSection` with their own values.
 - **Harmony:** octave down, octave up, both, twelve string, fifth, fifth and octave. About fifty narrow bands; the phase of each is turned at
   half, one and a half or twice the speed by complex squares and square roots, so chords keep their notes and nothing is spliced.
+  Close intervals low down are the exception: below about C4, notes a third or a fifth apart can fall into one band, and the harmony then loses the weaker one
+  (Octave Down on C3 + E3 drops the E). Play single notes or wide intervals there.
   The direct sound is not delayed; the copies arrive about 5–30 ms later (calculated), low notes later than high ones. Level is flat within about
   ±1.5 dB from 70 Hz to 4 kHz. Input above about 6 kHz is not copied. The fifth is the pure one (3:2).
 - **Resonant Strings:** up to 13 tuned strings that ring when their note or an overtone is played: Drone, Open Fifths, Major, Minor
@@ -53,7 +56,7 @@ The owner supplied 40 s of a dry steel-string guitar, mono (that it was made wit
 
 ## Gain staging
 Starter sounds are within ±3 dB of the input for the test phrases, factory presets within ±5 dB (both tested). Quieter tracks come out
-louder where the compressor is on. There is no limiter at the end.
+louder where the compressor is on. There is no limiter at the end: hot settings can peak above 0 dBFS (Misty Flute up to +9 dBFS on a loud take), so turn Level down or the track fader.
 
 ## Latency
 40 samples at 48 kHz in every quality mode, also with the drive off. The reported tail is capped at 30 s, as in every module.

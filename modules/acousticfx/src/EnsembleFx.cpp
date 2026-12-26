@@ -256,17 +256,19 @@ void SympatheticStrings::process(float* const* ch, int nch, int n, bool on, int 
     if (!fade_.update(on, 12 * tuning + key, n, fresh)) { level_.skip(n); return; }
     if (fresh) clear();
 
-    constexpr double kRumble = 15.0; // Hz: keeps offsets from circling in the loop; its phase is part of the tuning
-    const double rumbleA = lowpass(kRumble, sr_);
-    struct Loop { double delay, gain, send; } loop[kStrings];
+    struct Loop { double delay, gain, send, rumbleA; } loop[kStrings];
     int count = 0;
     for (; count < kStrings && strings_[static_cast<size_t>(count)].hz > 0.0; ++count) {
         const double hz = strings_[static_cast<size_t>(count)].hz, w = kTwoPi * hz / sr_, b = 1.0 - a;
-        const double lag = std::atan2(b * std::sin(w), 1.0 - b * std::cos(w)) / w - std::atan(kRumble / hz) / w; // of both filters, in samples
-        const double thin = 1.0 / std::sqrt(1.0 + kRumble * kRumble / (hz * hz)), loss = thin * a / std::sqrt(1.0 - 2.0 * b * std::cos(w) + b * b);
+        // A filter keeps offsets and rumble from circling. The gain makes up for what it takes from the lowest partial,
+        // and that must stay well below what the string loses per round (13.8 / (hz * seconds)), or the partials
+        // above it would grow. So long, low strings get a lower corner.
+        const double rumble = std::min(15.0, 0.4 * std::sqrt(13.8 * hz / seconds));
+        const double lag = std::atan2(b * std::sin(w), 1.0 - b * std::cos(w)) / w - std::atan(rumble / hz) / w; // of both filters, in samples
+        const double thin = 1.0 / std::sqrt(1.0 + rumble * rumble / (hz * hz)), loss = thin * a / std::sqrt(1.0 - 2.0 * b * std::cos(w) + b * b);
         const double keep = std::pow(10.0, -3.0 / (hz * seconds));
-        const double g = std::min(1.02 / thin, keep / loss); // a dark Tone shortens the high strings, as on a real one; the limit keeps the lowest frequencies from growing
-        loop[count] = { sr_ / hz - lag - 1.0, g, std::sqrt(1.0 - std::min(0.9998, g * loss)) }; // read() before push() adds one sample
+        const double g = std::min(1.0 + std::min(0.02, 1.5 * rumble / hz), keep / loss); // a dark Tone shortens the high strings, as on a real one; the limit keeps rumble from growing
+        loop[count] = { sr_ / hz - lag - 1.0, g, std::sqrt(1.0 - std::min(0.9998, g * loss)), lowpass(rumble, sr_) }; // read() before push() adds one sample
     }
     const double envUp = rate(0.005, sr_), envDown = rate(0.2, sr_), forget = std::exp(-1.0 / (6.0 * sr_));
     for (int i = 0; i < n; ++i) {
@@ -280,7 +282,7 @@ void SympatheticStrings::process(float* const* ch, int nch, int n, bool on, int 
         for (int k = 0; k < count; ++k) {
             auto& s = strings_[static_cast<size_t>(k)];
             s.low += a * (static_cast<double>(s.line.read(loop[k].delay)) - s.low);
-            s.rest += rumbleA * (s.low - s.rest);
+            s.rest += loop[k].rumbleA * (s.low - s.rest);
             const double y = loop[k].send * feed + loop[k].gain * (s.low - s.rest);
             s.line.push(static_cast<float>(y));
             const double left = k % 2 == 0 ? 1.0 : 0.45;
