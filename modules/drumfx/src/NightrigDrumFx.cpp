@@ -117,16 +117,14 @@ pedals::DriveSection::Settings NightrigDrumFx::driveSettings() const noexcept {
 }
 
 double NightrigDrumFx::tailSeconds() const noexcept {
-    double tail = 0.11; // drive filters, flanger and the spread of the reverb
-    if (params_.getBool(idx_.layerOn)) tail += 1.4 * params_.get(idx_.layerDecay) * 0.001; // the voices stop at -80 dB
+    double tail = 0.13; // drive filters at full gain, flanger and the spread of the reverb
+    // The voices stop at -80 dB. One that is playing keeps the Decay it was hit with, whatever the knob says now.
+    tail += std::max(params_.getBool(idx_.layerOn) ? 1.4 * params_.get(idx_.layerDecay) * 0.001 : 0.0, layerRinging_.load(std::memory_order_relaxed));
     if (params_.getBool(idx_.chopOn)) // the slice before, at the slowest tempo
         tail += 2.0 * kSliceBeats[params_.getInt(idx_.chopRate)] * 60.0 / pedals::Chopper::kMinBpm;
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += delaySeconds(bpm_.load(std::memory_order_relaxed)) * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(delaySeconds(bpm_.load(std::memory_order_relaxed)), params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
 }
 
 void NightrigDrumFx::prepare(double sampleRate, int maxBlockSize, int numChannels) {
@@ -135,6 +133,7 @@ void NightrigDrumFx::prepare(double sampleRate, int maxBlockSize, int numChannel
     channels_ = std::clamp(numChannels, 1, 2);
     for (auto* s : { &inGain_, &outGain_ }) s->prepare(sr_, 0.030);
     gate_.prepare(sr_); voice_.prepare(sr_); comp_.prepare(sr_); drive_.prepare(sr_); layer_.prepare(sr_);
+    monoKey_.prepare(sr_); keyDelay_.prepare(drive_.latency() + 4);
     lofi_.prepare(sr_); chop_.prepare(sr_); mod_.prepare(sr_); delay_.prepare(sr_); reverbGate_.prepare(sr_); reverb_.prepare(sr_);
     output_.prepare(sr_, maxBlock_, channels_, drive_.latency());
     reset();
@@ -147,7 +146,9 @@ void NightrigDrumFx::reset() noexcept {
     voice_.reset();
     comp_.reset(params_.getBool(idx_.compOn));
     drive_.reset(params_.getBool(idx_.driveOn), static_cast<QualityMode>(params_.getInt(idx_.quality)), driveSettings());
+    monoKey_.reset(); keyDelay_.clear();
     layer_.reset(params_.getBool(idx_.layerOn));
+    layerRinging_.store(0.0, std::memory_order_relaxed);
     lofi_.reset(params_.getBool(idx_.lofiOn));
     chop_.reset(params_.getBool(idx_.chopOn), params_.getInt(idx_.chopType));
     mod_.reset(params_.getBool(idx_.modOn), params_.getInt(idx_.modType));
@@ -164,7 +165,7 @@ void NightrigDrumFx::process(ProcessContext& ctx) noexcept {
     ScopedNoDenormals noDenormals;
     const int nch = std::min(ctx.numChannels, channels_);
     if (nch <= 0 || ctx.numSamples <= 0 || maxBlock_ == 0) return;
-    bpm_.store(ctx.bpm, std::memory_order_relaxed);
+    bpm_.store(pedals::beatAt(ctx, 0, sr_).bpm, std::memory_order_relaxed);
     for (int done = 0; done < ctx.numSamples;) {
         const int n = std::min(maxBlock_, ctx.numSamples - done);
         float* ch[2] = { ctx.channels[0] + done, nch > 1 ? ctx.channels[1] + done : nullptr };
@@ -173,7 +174,7 @@ void NightrigDrumFx::process(ProcessContext& ctx) noexcept {
         for (int start = 0; start < n; start += kChunk) {
             float* part[2] = { ch[0] + start, nch > 1 ? ch[1] + start : nullptr };
             // The host hears this chunk latencySamples() earlier than it is made.
-            beat_ = { ctx.bpm, ctx.beat + (done + start - latencySamples()) * ctx.bpm / (60.0 * sr_), ctx.playing && ctx.bpm > 0.0 };
+            beat_ = pedals::beatAt(ctx, done + start - latencySamples(), sr_);
             processChunk(part, nch, std::min(kChunk, n - start));
         }
         output_.finish(ch, nch, n, params_.getBool(idx_.bypass), params_.getBool(idx_.delta), params_.getBool(idx_.match));
@@ -198,8 +199,12 @@ void NightrigDrumFx::processChunk(float* const* ch, int nch, int n) noexcept {
     }
     const int drum = params_.getInt(idx_.drum);
     gate_.process(x, nch, n, on(idx_.gateOn), drum, { p(idx_.gateThreshold), p(idx_.gateHold), p(idx_.gateRelease), p(idx_.gateRange) });
-    // The layer and the reverb gate hear the cleaned drum, before the other effects and the delay of the drive.
-    for (int i = 0; i < n; ++i) key[static_cast<size_t>(i)] = nch > 1 ? 0.5 * (x[0][i] + x[1][i]) : x[0][i];
+    // The layer and the reverb gate hear the cleaned drum before the other effects, late by the delay of the drive:
+    // they act on the delayed track and must not get ahead of it.
+    for (int i = 0; i < n; ++i) {
+        keyDelay_.push(static_cast<float>(nch > 1 ? monoKey_.process(x[0][i], x[1][i]) : x[0][i]));
+        key[static_cast<size_t>(i)] = keyDelay_.at(latencySamples());
+    }
     voice_.process(x, nch, n, drum, { p(idx_.voice[0]), p(idx_.voice[1]), p(idx_.voice[2]), p(idx_.voice[3]), p(idx_.voice[4]), p(idx_.voice[5]) });
     comp_.process(x, nch, n, on(idx_.compOn), { p(idx_.compSquash), p(idx_.compAttack), p(idx_.compRelease), p(idx_.compMix) * 0.1, p(idx_.compLevel) });
     drive_.process(x, nch, n, on(idx_.driveOn), static_cast<QualityMode>(params_.getInt(idx_.quality)), driveSettings());
@@ -218,6 +223,7 @@ void NightrigDrumFx::processChunk(float* const* ch, int nch, int n) noexcept {
     reverbRinging_.store(reverb_.ringing(), std::memory_order_relaxed);
     reduction_.store(on(idx_.compOn) ? static_cast<float>(comp_.reductionDb()) : 0.0f, std::memory_order_relaxed);
     gateGain_.store(on(idx_.gateOn) ? static_cast<float>(gate_.gain()) : 1.0f, std::memory_order_relaxed);
+    layerRinging_.store(layer_.ringSeconds(), std::memory_order_relaxed);
     hits_.store(layer_.hits(), std::memory_order_relaxed);
 
     for (int i = 0; i < n; ++i) {

@@ -96,12 +96,9 @@ NightrigAmp::NightrigAmp() : params_(makeSpecs()) {
 
 double NightrigAmp::tailSeconds() const noexcept {
     double tail = 0.15; // the cabinet
-    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) { // repeats down to -60 dB
-        const double loss = -20.0 * std::log10(std::clamp(params_.get(idx_.delayFeedback) * 0.095, 1e-3, 0.95));
-        tail += params_.get(idx_.delayTime) * 0.001 * (1.0 + 60.0 / loss);
-    }
+    if (params_.getBool(idx_.delayOn) || delayRinging_.load(std::memory_order_relaxed)) tail += pedals::repeatSeconds(params_.get(idx_.delayTime) * 0.001, params_.get(idx_.delayFeedback) * 0.095);
     if (params_.getBool(idx_.reverbOn) || reverbRinging_.load(std::memory_order_relaxed)) tail += params_.get(idx_.reverbDecay);
-    return tail;
+    return std::min(tail, pedals::kMaxTailSeconds);
 }
 
 DriveSettings NightrigAmp::driveSettings() const noexcept {
@@ -186,12 +183,30 @@ int NightrigAmp::resolvedCab() const noexcept {
     return c == kCabMatched ? headModels()[static_cast<size_t>(params_.getInt(idx_.head))].cabinet : c - 1;
 }
 
-void NightrigAmp::setUserIr(std::vector<float> samples, double sampleRate) {
-    for (auto& v : samples) v = sanitize(v); // float files may carry NaN or Inf
+int NightrigAmp::loudestChannel(const float* const* ch, int numChannels, int n) noexcept {
+    int best = 0;
+    double most = -1.0;
+    for (int c = 0; c < numChannels; ++c) {
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i) { const double v = sanitize(ch[c][i]); sum += v * v; }
+        if (sum > most) { most = sum; best = c; }
+    }
+    return best;
+}
+
+bool NightrigAmp::setUserIr(std::vector<float> samples, double sampleRate) {
+    if (!samples.empty()) {
+        if (!(sampleRate >= kMinIrRate && sampleRate <= kMaxIrRate)) return false;
+        if (static_cast<double>(samples.size()) > kMaxIrSeconds * sampleRate) samples.resize(static_cast<size_t>(kMaxIrSeconds * sampleRate));
+        float peak = 0.0f;
+        for (auto& v : samples) { v = sanitize(v); peak = std::max(peak, std::fabs(v)); } // float files may carry NaN or Inf
+        if (peak < 1e-5f) return false; // silence would mute the amplifier
+    }
     const std::lock_guard<std::mutex> lock(userMutex_);
     userIr_ = std::move(samples);
     userRate_ = sampleRate;
     userRevision_.fetch_add(1);
+    return true;
 }
 
 bool NightrigAmp::hasUserIr() const { const std::lock_guard<std::mutex> lock(userMutex_); return !userIr_.empty(); }
@@ -208,13 +223,15 @@ bool NightrigAmp::updateNonRealtime() {
     int freeSet = 0;
     while (freeSet == active || freeSet == prev) ++freeSet;
     auto& set = slots_[static_cast<size_t>(freeSet)];
+    const MicSetup mic{ static_cast<int>(want[1]), want[2] * 0.1, want[3] * 0.1, want[4] * 0.1 };
+    if (user) {
+        const std::lock_guard<std::mutex> lock(userMutex_);
+        designer_.conform(userIr_, userRate_, ir_);
+    } else {
+        designer_.designDry(cab, mic);
+    }
     for (int c = 0; c < channels_; ++c) {
-        if (user) {
-            const std::lock_guard<std::mutex> lock(userMutex_);
-            designer_.conform(userIr_, userRate_, ir_);
-        } else {
-            designer_.design(cab, { static_cast<int>(want[1]), want[2] * 0.1, want[3] * 0.1, want[4] * 0.1 }, c, ir_);
-        }
+        if (!user) designer_.addRoom(mic, c, ir_);
         conv_[0].computeKernel(ir_.data(), static_cast<int>(ir_.size()), set[static_cast<size_t>(c)]);
     }
     designed_ = want;
@@ -244,8 +261,7 @@ void NightrigAmp::updateSelection() noexcept {
     const int factor = oversamplingFactor(static_cast<QualityMode>(params_.getInt(idx_.quality)), sr_);
     const int source = params_.getInt(idx_.inSource);
     if (head == engine_.head() && mode == engine_.mode() && factor == factor_ && source == source_) {
-        if (warmUp_ > 0) warmUp_ -= kControlInterval;
-        else switchFade_.setTarget(1.0f);
+        if (warmUp_ <= 0) switchFade_.setTarget(1.0f);
         return;
     }
     switchFade_.setTarget(0.0f);
@@ -301,9 +317,12 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
     for (int k = 0; k < kNumKnobs; ++k) knobs_[static_cast<size_t>(k)].setTarget(params_.get(idx_.knobs[static_cast<size_t>(k)]));
 
     float inPeak = 0.0f, outPeak = 0.0f;
-    for (int start = 0; start < n; start += kControlInterval) {
-        const int len = std::min(kControlInterval, n - start);
+    for (int start = 0, len = 0; start < n; start += len) {
         updateSelection();
+        // A step ends with the fade or the warm-up, so that a switch sounds the same at any block size.
+        len = std::min(kControlInterval, n - start);
+        if (switchFade_.isSmoothing()) len = std::min(len, switchFade_.remaining());
+        if (warmUp_ > 0) { len = std::min(len, warmUp_); warmUp_ -= len; }
         const auto& mode = headModels()[static_cast<size_t>(engine_.head())].modes[static_cast<size_t>(engine_.mode())];
         const double trim = dbToGain(mode.trimDb);
         for (int i = 0; i < len; ++i) {

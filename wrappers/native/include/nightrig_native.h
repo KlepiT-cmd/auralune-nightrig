@@ -6,8 +6,12 @@
  *     from a non-audio thread, never concurrently with nr_prepare().
  *   - nr_update_nonrealtime() should be called periodically (e.g. 30 Hz) from a
  *     background thread; it performs kernel design / content loading.
+ *     It waits for a running nr_prepare() and the other way round.
+ *   - nr_prepare() returns 0 for a sample rate outside 8000..768000 Hz (or NaN),
+ *     a block above 65536 samples or no channels; the instance stays as it was.
  *   - Parameter ids/numeric ids are stable forever.
- * ABI versioning: additions only; bump NR_ABI_VERSION on any change. */
+ * ABI versioning: additions only; bump NR_ABI_VERSION on any change of
+ * the declarations below. */
 #ifndef NIGHTRIG_NATIVE_H
 #define NIGHTRIG_NATIVE_H
 

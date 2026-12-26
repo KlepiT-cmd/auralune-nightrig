@@ -364,6 +364,24 @@ TEST("amp: cabinets differ and roll off like speakers; user IR is conformed") {
     CHECK(difference(before[0], after[0]) > -20.0);
 }
 
+TEST("amp: a silent or impossible user IR is refused, the loudest channel of a file is used (NR2-05)") {
+    std::vector<float> ir(2000, 0.0f); for (size_t i = 0; i < 2000; ++i) ir[i] = 0.5f * std::exp(-static_cast<float>(i) / 60.0f);
+    const std::vector<float> silent(2000, 0.0f);
+    const float* stereo[2] = { silent.data(), ir.data() };
+    CHECK(NightrigAmp::loudestChannel(stereo, 2, 2000) == 1);
+    const float* equal[2] = { ir.data(), ir.data() };
+    CHECK(NightrigAmp::loudestChannel(equal, 2, 2000) == 0);
+    NightrigAmp m; setParam(m, "cab.type", static_cast<float>(NightrigAmp::kCabUser));
+    CHECK(m.setUserIr(ir, kRate));
+    const auto play = [&] { m.prepare(kRate, 256, 2); const auto di = guitar(kRate, 0.5); Buffer b{ di, di }; render(m, b, 256); return b; };
+    const auto good = play();
+    CHECK(rms(good[0]) > 0.01);
+    CHECK(!m.setUserIr(silent, kRate));
+    for (double rate : { 0.0, 100.0, 1e9, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity() }) CHECK(!m.setUserIr(ir, rate));
+    CHECK(m.hasUserIr()); CHECK(play() == good); // the one before stays
+    CHECK(m.setUserIr({}, 0.0)); CHECK(!m.hasUserIr());
+}
+
 TEST("amp: extreme settings, all rates and block sizes stay finite") {
     for (double sr : { 44100.0, 96000.0, 192000.0 })
         for (int block : { 16, 32, 8192 })
@@ -432,4 +450,38 @@ TEST("golden: amp reference renders match stored fingerprints") {
         for (auto& ch : b) for (size_t w = 0; w + 2048 <= ch.size(); w += 2048) now["head" + std::to_string(h)].push_back(rms(ch, w, w + 2048));
     }
     checkFingerprints(path, "Nightrig Amp", now);
+}
+
+TEST("amp: switching the head or quality is the same at any block size (NR-06)") {
+    struct Step { int at; const char* id; float value; };
+    const std::vector<std::vector<Step>> plans = {
+        { { 4096, "amp.head", 5 } },
+        { { 4096, "quality", 2 }, { 9216, "quality", 0 } },
+        { { 4096, "amp.head", 5 }, { 4352, "amp.head", 2 }, { 9216, "in.source", 1 } }, // cut short while fading out
+        { { 4096, "amp.head", 5 }, { 4736, "amp.head", 2 } },                              // cut short while warming up
+    };
+    for (size_t plan = 0; plan < plans.size(); ++plan) {
+        const auto run = [&](const std::vector<int>& blocks) {
+            NightrigAmp m;
+            setParam(m, "cab.on", 0); setParam(m, "amp.head", 0); // the fade alone, without the cabinet's convolution
+            m.prepare(kRate, 512, 1);
+            auto b = sine(1, 16384, 517, kRate, 0.1);
+            size_t step = 0, k = 0;
+            for (int pos = 0; pos < 16384;) {
+                while (step < plans[plan].size() && plans[plan][step].at == pos) { setParam(m, plans[plan][step].id, plans[plan][step].value); ++step; }
+                int n = std::min(blocks[k++ % blocks.size()], 16384 - pos);
+                if (step < plans[plan].size()) n = std::min(n, plans[plan][step].at - pos); // hosts split blocks at automation points
+                float* p = b[0].data() + pos;
+                ProcessContext ctx; ctx.channels = &p; ctx.numChannels = 1; ctx.numSamples = n; m.process(ctx);
+                pos += n;
+            }
+            return b[0];
+        };
+        const auto reference = run({ 16 });
+        for (const auto& blocks : std::vector<std::vector<int>>{ { 256 }, { 512 }, { 37, 250, 1, 96, 511 } }) {
+            const auto other = run(blocks); double worst = 0.0; size_t where = 0;
+            for (size_t i = 0; i < other.size(); ++i) { const double d = std::fabs(static_cast<double>(other[i]) - reference[i]); if (d > worst) { worst = d; where = i; } }
+            CHECK_MSG(worst < 1e-6, "plan " + std::to_string(plan) + " blocks " + std::to_string(blocks[0]) + ": " + std::to_string(worst) + " at " + std::to_string(where));
+        }
+    }
 }

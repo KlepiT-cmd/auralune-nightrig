@@ -199,8 +199,14 @@ double HitLayer::render(Voice& v) noexcept {
         case HitSound::kCount:
         default: y = osc(v.hz * (1.0 + 1.1 * std::exp(-t / 0.090))) * fall; break;
     }
-    if (fall < 1e-4 && t > 0.05) v.active = false;
+    if (t > lengthOf(v)) v.active = false;
     return y * std::min(1.0, t / 0.0004) * kSounds[v.sound].level;
+}
+
+double HitLayer::ringSeconds() const noexcept {
+    double left = 0.0;
+    for (const auto& v : voices_) if (v.active) left = std::max(left, lengthOf(v) - v.time);
+    return left;
 }
 
 void HitLayer::process(const double* key, float* const* ch, int nch, int n, bool on, const Settings& s) noexcept {

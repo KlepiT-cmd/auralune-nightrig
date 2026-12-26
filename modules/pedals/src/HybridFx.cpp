@@ -258,6 +258,14 @@ void LoFi::process(float* const* ch, int nch, int n, bool on, double bits, doubl
     }
 }
 
+Beat beatAt(const ProcessContext& ctx, int offset, double sampleRate) noexcept {
+    Beat b;
+    if (ctx.bpm > 1e-3 && ctx.bpm < 1e4) b.bpm = ctx.bpm; // false for NaN; a tempo near 0 would make an endless beat
+    b.playing = ctx.playing && b.bpm > 0.0 && std::fabs(ctx.beat) < 1e7; // false for NaN
+    if (b.playing) b.position = ctx.beat + offset * b.bpm / (60.0 * sampleRate);
+    return b;
+}
+
 // --- Chopper ----------------------------------------------------------------
 void Chopper::prepare(double sampleRate) {
     sr_ = sampleRate;
@@ -317,7 +325,10 @@ Chopper::Read Chopper::readOf(const Slice& slice, double shape) const noexcept {
 void Chopper::process(float* const* ch, int nch, int n, bool on, int type, double beats, double shape, double mix, const Beat& beat) noexcept {
     mix_.setTarget(static_cast<float>(mix));
     shape_.setTarget(static_cast<float>(shape));
-    if (snap_) { for (auto* s : { &mix_, &shape_ }) s->setImmediate(s->target()); snap_ = false; }
+    if (snap_) { // right after a reset: start with the present settings, also the slice length
+        for (auto* s : { &mix_, &shape_ }) s->setImmediate(s->target());
+        beats_ = beats; snap_ = false;
+    }
     if (!active_.isSmoothing() && active_.current() <= 0.0f) {
         type_ = type; beats_ = beats;
         now_.valid = false; blend_ = 1.0;

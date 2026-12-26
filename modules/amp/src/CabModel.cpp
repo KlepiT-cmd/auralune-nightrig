@@ -55,6 +55,11 @@ void CabDesigner::normalise(std::vector<float>& ir) {
 }
 
 void CabDesigner::design(int cab, const MicSetup& mic, int channel, std::vector<float>& ir) {
+    designDry(cab, mic);
+    addRoom(mic, channel, ir);
+}
+
+void CabDesigner::designDry(int cab, const MicSetup& mic) {
     const auto& s = cabSpec(cab);
     // Breakup ripple: many narrow resonances, fixed per speaker type; they
     // shift and shrink as the microphone moves off the cap.
@@ -99,7 +104,9 @@ void CabDesigner::design(int cab, const MicSetup& mic, int channel, std::vector<
     fft_.inverse(work_.data());
     for (int i = 0; i < length_; ++i) dry_[static_cast<size_t>(i)] = work_[static_cast<size_t>(i)].real() * norm;
     normalise(dry_);
+}
 
+void CabDesigner::addRoom(const MicSetup& mic, int channel, std::vector<float>& ir) const {
     ir.assign(static_cast<size_t>(length_), 0.0f);
     std::copy(dry_.begin(), dry_.end(), ir.begin());
     if (mic.room > 0.0) {
