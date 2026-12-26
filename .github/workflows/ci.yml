@@ -41,6 +41,7 @@ jobs:
           "$bin"
           "$bin" nightrig.amp
           "$bin" nightrig.keysfx
+          "$bin" nightrig.drumfx
 
   plugins:
     name: Plugins + pluginval (${{ matrix.os }})

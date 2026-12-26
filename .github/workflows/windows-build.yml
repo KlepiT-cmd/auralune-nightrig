@@ -23,7 +23,7 @@ jobs:
         run: |
           set -e
           mkdir -p pkg
-          for product in "Nightrig Amp" "Nightrig Keys FX" "Nightrig EQ"; do
+          for product in "Nightrig Amp" "Nightrig Keys FX" "Nightrig Drum FX" "Nightrig EQ"; do
             vst3=$(find build-plugins -type d -name "$product.vst3" -path "*/Release/VST3/*" | head -1)
             exe=$(find build-plugins -type f -name "$product.exe" -path "*/Release/Standalone/*" | head -1)
             clap=$(find build-plugins -name "$product.clap" -path "*/Release/CLAP/*" | head -1 || true)

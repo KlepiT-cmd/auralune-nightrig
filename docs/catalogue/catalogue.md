@@ -57,6 +57,14 @@ Tonewheel Organ, Funk Clav, Synth & Pads, Hybrid Rock Piano. Drives: Tube Warmth
 tremolo, scanner vibrato, a string/synth layer that follows the playing, lo-fi and tempo-locked chop (pulse, reverse, stutter,
 scratch), plus the shared compressor, wah, modulation, delay and reverb. See `docs/dsp/nightrig-keysfx.md`.
 
+## Nightrig Drum FX (owner request 2026-12-23)
+
+Module id `nightrig.drumfx`; working name, not yet confirmed by the owner. Effects for drum tracks, not a drum machine
+(that is Nightrig Drums below). Tracks: Full Kit, Kick, Snare, Toms, Hats & Cymbals, Percussion, Drum Machine, Hybrid Rock Kit.
+Effects: gate, body/attack/sustain/tone, bus compressor, drives (Tape Warmth, Tube Punch, Console Crunch, Blown Speaker), a layer
+that answers each hit (Sub Boom, Kick Punch, Snare Crack, Clap, Long Bass, Electro Tom), gated reverb, plus the shared lo-fi,
+chop, modulation, delay and reverb. See `docs/dsp/nightrig-drumfx.md`.
+
 ## Nightrig Drums (§4.3)
 Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
 **Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** (generic stand-ins for the
