@@ -20,15 +20,19 @@ public:
     /** Peak level of the running hit; still rising in its first milliseconds. */
     double strength() const noexcept { return strength_; }
 private:
-    static constexpr int kBands = 5; // everything, low end, body, noise, top
+    static constexpr int kBands = 4; // everything, low end, body, noise
     bool matches(HitFocus focus) const noexcept;
-    std::array<double, 6> cut_{};
-    std::array<double, 12> z_{};
-    double up_ = 0.0, down_ = 0.0, slowUp_ = 0.0, slowDown_ = 0.0;
-    std::array<double, kBands> fast_{}, slow_{};             // levels for finding an onset
-    std::array<double, kBands> start_{}, sum_{};             // energy before and during the onset
+    std::array<double, 5> cut_{};
+    std::array<double, 10> z_{};
+    double up_ = 0.0, down_ = 0.0, follow_ = 0.0, settle_ = 0.0, turn_ = 0.0;
+    std::array<double, kBands> level_{}, before_{};          // level now and a few milliseconds ago
+    std::array<double, kBands> energy_{}, start_{}, sum_{};  // energy running, before the onset and during it
+    std::array<double, 512> lows_{};                         // the latest low end
+    unsigned at_ = 0;
+    double lowEnergy_ = 0.0, lowSpeed_ = 0.0;                // energy of it and of its slope
+    double ringX_ = 0.0, ringY_ = 0.0, ringCos_ = 1.0, ringSin_ = 0.0; // how it would go on without the new hit
     double strength_ = 0.0, peak_ = 0.0;
-    int wait_ = 0, quiet_ = 0, track_ = 0, skip_ = 0, decide_ = 1, rest_ = 0, listen_ = 0;
+    int back_ = 1, wait_ = 0, quiet_ = 0, track_ = 0, skip_ = 0, decide_ = 1, rest_ = 0, listen_ = 0;
 };
 
 enum class HitSound : int { SubBoom = 0, KickPunch, SnareCrack, Clap, LongBass, ElectroTom, kCount };
