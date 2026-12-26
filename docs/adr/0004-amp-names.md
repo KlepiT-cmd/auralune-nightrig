@@ -18,3 +18,8 @@ Nightrig is for personal use and is not distributed (§2.6), but the source repo
 The names are visible in a public repository: in the table, in `docs/dsp/nightrig-amp.md`, this ADR and the screenshot in `docs/images/`.
 Blanking the table removes them from the plugin; the documents and git history need separate edits.
 Revisit before any distribution.
+
+## Amendment 2026-12-23 — bass heads
+Nightrig Bass follows the same rules, with a second table: `modules/bass/include/nightrig/bass/BassNames.h`. `ip_guard.py` exempts these
+two tables only. The names also appear in `docs/dsp/nightrig-bass.md` and its screenshot. Showing real bass amplifier names is the
+team's reading of the owner's request for the guitar heads; the owner has not confirmed it for bass.

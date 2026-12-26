@@ -8,16 +8,6 @@
 
 namespace nightrig::juce_wrapper {
 
-/** One selectable amplifier in the rail: make, model and generic archetype. */
-class HeadCard : public juce::Button {
-public:
-    HeadCard(int head, ui::NightrigLookAndFeel& lnf);
-    void paintButton(juce::Graphics&, bool highlighted, bool down) override;
-private:
-    int head_;
-    ui::NightrigLookAndFeel& lnf_;
-};
-
 /** Nightrig Amp editor. Laid out once at base size and scaled as a whole. */
 class AmpEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:

@@ -134,19 +134,10 @@ void NightrigAmp::prepare(double sampleRate, int maxBlockSize, int numChannels) 
     mono_.assign(n, 0.0f);
     for (auto& w : wet_) w.assign(n, 0.0f);
 
-    gateRelease_ = static_cast<float>(std::exp(-1.0 / (0.020 * sr_)));
-    gateOpenRate_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.0008 * sr_)));
-    gateCloseRate_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.060 * sr_)));
-
-    int irLength = 4096; // 85 ms at 48 kHz
-    while (irLength < 0.08 * sr_) irLength *= 2;
-    designer_.prepare(sr_, irLength);
-    for (auto& c : conv_) c.prepare(kCabBlock, irLength);
-    for (auto& set : slots_) for (auto& s : set) conv_[0].allocateSlot(s);
-    pendingSet_ = -1; activeSet_ = -1; prevSet_ = -1;
-    designValid_ = false;
+    gate_.prepare(sr_);
+    cab_.prepare(sr_, channels_);
     updateNonRealtime();
-    consumeKernels();
+    cab_.consume();
     reset();
 }
 
@@ -170,8 +161,8 @@ void NightrigAmp::reset() noexcept {
     mod_.reset(params_.getBool(idx_.modOn), params_.getInt(idx_.modType));
     delay_.reset(params_.getBool(idx_.delayOn), params_.get(idx_.delayTime) * 0.001);
     reverb_.reset(params_.getBool(idx_.reverbOn), params_.getInt(idx_.reverbType));
-    for (auto& c : conv_) c.reset();
-    gateEnv_ = 0.0f; gateGain_ = 1.0f; gateHold_ = 0;
+    cab_.reset();
+    gate_.reset();
     output_.reset();
     output_.snapTo(params_.getBool(idx_.bypass), params_.getBool(idx_.delta));
     output_.setLatency(engine_.latencySamples());
@@ -183,74 +174,11 @@ int NightrigAmp::resolvedCab() const noexcept {
     return c == kCabMatched ? headModels()[static_cast<size_t>(params_.getInt(idx_.head))].cabinet : c - 1;
 }
 
-int NightrigAmp::loudestChannel(const float* const* ch, int numChannels, int n) noexcept {
-    int best = 0;
-    double most = -1.0;
-    for (int c = 0; c < numChannels; ++c) {
-        double sum = 0.0;
-        for (int i = 0; i < n; ++i) { const double v = sanitize(ch[c][i]); sum += v * v; }
-        if (sum > most) { most = sum; best = c; }
-    }
-    return best;
-}
-
-bool NightrigAmp::setUserIr(std::vector<float> samples, double sampleRate) {
-    if (!samples.empty()) {
-        if (!(sampleRate >= kMinIrRate && sampleRate <= kMaxIrRate)) return false;
-        if (static_cast<double>(samples.size()) > kMaxIrSeconds * sampleRate) samples.resize(static_cast<size_t>(kMaxIrSeconds * sampleRate));
-        float peak = 0.0f;
-        for (auto& v : samples) { v = sanitize(v); peak = std::max(peak, std::fabs(v)); } // float files may carry NaN or Inf
-        if (peak < 1e-5f) return false; // silence would mute the amplifier
-    }
-    const std::lock_guard<std::mutex> lock(userMutex_);
-    userIr_ = std::move(samples);
-    userRate_ = sampleRate;
-    userRevision_.fetch_add(1);
-    return true;
-}
-
-bool NightrigAmp::hasUserIr() const { const std::lock_guard<std::mutex> lock(userMutex_); return !userIr_.empty(); }
-
 bool NightrigAmp::updateNonRealtime() {
-    if (pendingSet_.load(std::memory_order_acquire) != -1) return false; // not picked up yet
     const int cab = resolvedCab();
-    const bool user = params_.getInt(idx_.cab) == kCabUser;
-    const std::array<float, 6> want { static_cast<float>(cab), user ? 0.0f : params_.get(idx_.mic), user ? 0.0f : params_.get(idx_.micPos),
-                                      user ? 0.0f : params_.get(idx_.micDist), user ? 0.0f : params_.get(idx_.room),
-                                      user ? static_cast<float>(userRevision_.load()) : 0.0f };
-    if (designValid_ && want == designed_) return false;
-    const int active = activeSet_.load(std::memory_order_acquire), prev = prevSet_.load(std::memory_order_acquire);
-    int freeSet = 0;
-    while (freeSet == active || freeSet == prev) ++freeSet;
-    auto& set = slots_[static_cast<size_t>(freeSet)];
-    const MicSetup mic{ static_cast<int>(want[1]), want[2] * 0.1, want[3] * 0.1, want[4] * 0.1 };
-    if (user) {
-        const std::lock_guard<std::mutex> lock(userMutex_);
-        designer_.conform(userIr_, userRate_, ir_);
-    } else {
-        designer_.designDry(cab, mic);
-    }
-    for (int c = 0; c < channels_; ++c) {
-        if (!user) designer_.addRoom(mic, c, ir_);
-        conv_[0].computeKernel(ir_.data(), static_cast<int>(ir_.size()), set[static_cast<size_t>(c)]);
-    }
-    designed_ = want;
-    designValid_ = true;
-    pendingSet_.store(freeSet, std::memory_order_release);
-    return true;
-}
-
-void NightrigAmp::consumeKernels() noexcept {
-    if (conv_[0].isCrossfading()) return;
-    prevSet_.store(-1, std::memory_order_release);
-    const int pending = pendingSet_.load(std::memory_order_acquire);
-    if (pending == -1) return;
-    const int active = activeSet_.load(std::memory_order_relaxed);
-    prevSet_.store(active, std::memory_order_release);
-    for (int c = 0; c < channels_; ++c)
-        conv_[static_cast<size_t>(c)].setKernel(&slots_[static_cast<size_t>(pending)][static_cast<size_t>(c)], active != -1);
-    activeSet_.store(pending, std::memory_order_release);
-    pendingSet_.store(-1, std::memory_order_release);
+    const auto p = [this](int i) { return static_cast<double>(params_.get(i)); };
+    return cab_.update(cab, cabSpec(cab), params_.getInt(idx_.cab) == kCabUser,
+                       { params_.getInt(idx_.mic), p(idx_.micPos) * 0.1, p(idx_.micDist) * 0.1, p(idx_.room) * 0.1 });
 }
 
 // Head, channel, quality and input changes: fade out, switch while silent, let the
@@ -277,20 +205,6 @@ void NightrigAmp::updateSelection() noexcept {
     warmUp_ = engine_.latencySamples() + static_cast<int>(0.005 * sr_);
 }
 
-float NightrigAmp::gateGain(float x) noexcept {
-    const float threshold = params_.get(idx_.gate);
-    const float a = std::fabs(x);
-    gateEnv_ = a > gateEnv_ ? a : gateRelease_ * gateEnv_;
-    if (threshold <= -89.9f) { gateGain_ += gateOpenRate_ * (1.0f - gateGain_); return gateGain_; }
-    const float open = dbToGain(threshold), close = open * 0.5f; // 6 dB hysteresis
-    if (gateEnv_ > open) gateHold_ = static_cast<int>(0.030 * sr_);
-    else if (gateEnv_ > close && gateHold_ > 0) {} // between the thresholds: stay as is
-    else if (gateHold_ > 0) --gateHold_;
-    const bool isOpen = gateHold_ > 0;
-    gateGain_ += (isOpen ? gateOpenRate_ : gateCloseRate_) * ((isOpen ? 1.0f : 0.0f) - gateGain_);
-    return gateGain_;
-}
-
 void NightrigAmp::process(ProcessContext& ctx) noexcept {
     ScopedNoDenormals noDenormals;
     const int nch = std::min(ctx.numChannels, channels_);
@@ -306,7 +220,7 @@ void NightrigAmp::process(ProcessContext& ctx) noexcept {
 void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
     for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n);
     output_.captureDry(ch, nch, n);
-    consumeKernels();
+    cab_.consume();
 
     inGain_.setTarget(dbToGain(params_.get(idx_.inGain)));
     outGain_.setTarget(dbToGain(params_.get(idx_.outGain)));
@@ -329,7 +243,7 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
             const float l = ch[0][start + i], r = nch > 1 ? ch[1][start + i] : l;
             const float x = (source_ == 0 ? l : source_ == 1 ? r : 0.5f * (l + r)) * inGain_.next();
             inPeak = std::max(inPeak, std::fabs(x));
-            in_[static_cast<size_t>(i)] = x * gateGain(x);
+            in_[static_cast<size_t>(i)] = x * gate_.gain(x, params_.get(idx_.gate));
         }
         comp_.process(in_.data(), len, params_.getBool(idx_.compOn), params_.get(idx_.compSustain), params_.get(idx_.compLevel));
         wah_.process(in_.data(), len, params_.getBool(idx_.wahOn), params_.getInt(idx_.wahMode) == 1, params_.get(idx_.wahPosition), params_.get(idx_.wahSense));
@@ -345,7 +259,7 @@ void NightrigAmp::processChunk(float* const* ch, int nch, int n) noexcept {
         }
     }
 
-    for (int c = 0; c < nch; ++c) conv_[static_cast<size_t>(c)].process(mono_.data(), wet_[static_cast<size_t>(c)].data(), n);
+    for (int c = 0; c < nch; ++c) cab_.process(c, mono_.data(), wet_[static_cast<size_t>(c)].data(), n);
     for (int i = 0; i < n; ++i) {
         const float m = cabMix_.next(), direct = mono_[static_cast<size_t>(i)];
         for (int c = 0; c < nch; ++c) ch[c][i] = direct + m * (wet_[static_cast<size_t>(c)][static_cast<size_t>(i)] - direct);

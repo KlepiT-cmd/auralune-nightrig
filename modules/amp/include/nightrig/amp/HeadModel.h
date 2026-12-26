@@ -1,5 +1,6 @@
 // Circuit description of one amplifier head, as data. See docs/dsp/nightrig-amp.md.
 #pragma once
+#include "nightrig/core/Biquad.h"
 #include <array>
 #include <cstddef>
 
@@ -8,6 +9,7 @@ namespace nightrig::amp {
 constexpr int kNumHeads = 8;
 constexpr int kMaxModes = 3;
 constexpr int kMaxTriodes = 6;
+constexpr int kMaxBands = 5;
 
 /** Front panel knobs. The order matches the consecutive parameters. */
 enum Knob : int { Gain = 0, Gain2, Bass, Mid, Treble, Presence, Depth, Master, Cut, kNumKnobs };
@@ -31,6 +33,7 @@ struct Triode {
     double cutoff = 1.8;         // negative swing where the tube cuts off
     double coupling = 10.0;      // output coupling high-pass (Hz)
     double cathodeHz = 0.0, cathodeDb = 0.0; // partially bypassed cathode: low shelf
+    bool solid = false;          // transistor or op-amp stage: no grid current, no bias shift
 };
 
 /** Treble/bass/mid stack component values. treblePot == 0 means none. */
@@ -51,6 +54,24 @@ struct PowerAmp {
     double feedbackDb = 6.0;     // negative feedback; 0 = none
     double presenceHz = 2000.0, depthHz = 90.0;
     double transformerLow = 45.0, transformerHigh = 9000.0;
+    bool solid = false;          // transistor output: no crossover notch, no bias shift, stiff supply
+};
+
+/** One knob of an active or inductor tone control, in the place of the tone stack; 5 = flat. */
+struct ToneBand {
+    int knob = -1;               // Knob index, or -1 = unused
+    FilterType type = FilterType::Bell;
+    double hz = 1000.0, q = 0.7;
+    double boostDb = 12.0, cutDb = 12.0;     // at 10 and at 0
+    int sweepKnob = -1;          // moves the centre from hz to sweepHz
+    double sweepHz = 0.0;
+};
+
+/** What a panel switch adds. */
+struct SwitchBand {
+    FilterType type = FilterType::Bell;
+    double hz = 1000.0, q = 0.7, db = 0.0;   // db 0 = unused
+    int before = -1;             // in front of this triode; -1 = with the tone controls
 };
 
 struct ModeModel {
@@ -61,6 +82,8 @@ struct ModeModel {
     bool tweedTone = false;      // single tone knob (Treble) around the volume
     double makeup = 1.0;         // attenuation in front of the phase inverter
     double trimDb = 0.0;         // loudness calibration at the default panel
+    int blendFrom = -1, blendTo = -1; // Gain2 mixes the output of blendFrom (0) with that of blendTo (10)
+    double blendGain = 1.0;      // of the blendFrom side; its sign keeps both in phase
 };
 
 struct HeadModel {
@@ -73,6 +96,11 @@ struct HeadModel {
     int cabinet;                                     // matching cabinet (CabModel index)
     int startMode;                                   // channel to show first
     std::array<ModeModel, kMaxModes> modes;
+    std::array<ToneBand, kMaxBands> bands{};
+    SwitchBand brightBand{};                         // for amps whose bright switch is a filter
+    const char* deepLabel = nullptr;                 // second switch
+    std::array<SwitchBand, 2> deepBands{};
+    bool cutIsLowpass = true;                        // false: Cut only sweeps a ToneBand
     int numModes() const noexcept { int n = 0; while (n < kMaxModes && modes[static_cast<std::size_t>(n)].name) ++n; return n; }
 };
 

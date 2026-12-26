@@ -38,15 +38,15 @@ void CabDesigner::prepare(double sampleRate, int irLength) {
     dry_.assign(static_cast<size_t>(length_), 0.0f);
 }
 
-void CabDesigner::normalise(std::vector<float>& ir) {
-    // Equal energy between 90 Hz and 5 kHz, weighted per octave: cabinets swap at similar loudness.
+void CabDesigner::normalise(std::vector<float>& ir, double fromHz) {
+    // Equal energy between fromHz (90 for guitar) and 5 kHz, weighted per octave: cabinets swap at similar loudness.
     std::fill(work_.begin(), work_.end(), std::complex<float>{});
     for (int i = 0; i < length_; ++i) work_[static_cast<size_t>(i)] = ir[static_cast<size_t>(i)];
     fft_.forward(work_.data());
     double sum = 0.0, weight = 0.0;
     for (int b = 1; b < size_ / 2; ++b) {
         const double f = b * sr_ / size_;
-        if (f < 90.0 || f > 5000.0) continue;
+        if (f < fromHz || f > 5000.0) continue;
         sum += static_cast<double>(std::norm(work_[static_cast<size_t>(b)])) / f;
         weight += 1.0 / f;
     }
@@ -54,13 +54,12 @@ void CabDesigner::normalise(std::vector<float>& ir) {
     for (auto& v : ir) v = static_cast<float>(v * g);
 }
 
-void CabDesigner::design(int cab, const MicSetup& mic, int channel, std::vector<float>& ir) {
-    designDry(cab, mic);
+void CabDesigner::design(const CabSpec& s, const MicSetup& mic, int channel, std::vector<float>& ir) {
+    designDry(s, mic);
     addRoom(mic, channel, ir);
 }
 
-void CabDesigner::designDry(int cab, const MicSetup& mic) {
-    const auto& s = cabSpec(cab);
+void CabDesigner::designDry(const CabSpec& s, const MicSetup& mic) {
     // Breakup ripple: many narrow resonances, fixed per speaker type; they
     // shift and shrink as the microphone moves off the cap.
     struct Ripple { double hz, q, db; };
@@ -81,11 +80,16 @@ void CabDesigner::designDry(int cab, const MicSetup& mic) {
         for (const auto& p : ripple) db += bellDb(f, p.hz, p.q, p.db);
         const double edge = f / (s.rolloffHz * (1.0 - 0.28 * mic.position));
         db -= 10.0 * std::log10(1.0 + std::pow(edge, 8.0)); // 24 dB/oct
+        if (s.hornDb > -100.0) {
+            const double h = std::pow(f / s.hornHz, 4.0);
+            db = 10.0 * std::log10(std::pow(10.0, db * 0.1) + std::pow(10.0, s.hornDb * 0.1) * h / (1.0 + h) / (1.0 + std::pow(f / 16000.0, 4.0)));
+        }
         db += shelfDb(f, 1500.0, -7.0 * mic.position - 1.0);
         db += proximity * (1.0 - shelfDb(f, 160.0, 1.0));
         switch (mic.type) {
             case 0: db += bellDb(f, 5200.0, 1.1, 3.0) + bellDb(f, 300.0, 0.7, -1.0) - (1.0 - shelfDb(f, 70.0, 1.0)) * 4.0; break;
             case 1: db += shelfDb(f, 3800.0, -5.0) + bellDb(f, 220.0, 0.7, 1.0); break;
+            case 3: db += bellDb(f, 90.0, 0.8, 1.5) + bellDb(f, 400.0, 0.8, -2.5) + bellDb(f, 3800.0, 0.9, 3.5); break;
             default: db += bellDb(f, 9000.0, 0.9, 3.0) + shelfDb(f, 6000.0, 1.5); break;
         }
         const float logMag = static_cast<float>(std::max(db, -90.0) * std::log(10.0) / 20.0);
@@ -103,7 +107,7 @@ void CabDesigner::designDry(int cab, const MicSetup& mic) {
     for (auto& v : work_) v = std::exp(v);
     fft_.inverse(work_.data());
     for (int i = 0; i < length_; ++i) dry_[static_cast<size_t>(i)] = work_[static_cast<size_t>(i)].real() * norm;
-    normalise(dry_);
+    normalise(dry_, s.weightFromHz);
 }
 
 void CabDesigner::addRoom(const MicSetup& mic, int channel, std::vector<float>& ir) const {
@@ -131,7 +135,7 @@ void CabDesigner::addRoom(const MicSetup& mic, int channel, std::vector<float>& 
     }
 }
 
-void CabDesigner::conform(const std::vector<float>& source, double sourceRate, std::vector<float>& ir) {
+void CabDesigner::conform(const std::vector<float>& source, double sourceRate, std::vector<float>& ir, double weightFromHz) {
     ir.assign(static_cast<size_t>(length_), 0.0f);
     if (source.empty() || !(sourceRate > 0.0)) { if (length_ > 0) ir[0] = 1.0f; return; }
     float peak = 0.0f;
@@ -157,7 +161,7 @@ void CabDesigner::conform(const std::vector<float>& source, double sourceRate, s
     }
     const int fade = std::max(1, length_ / 16);
     for (int i = 0; i < fade; ++i) ir[static_cast<size_t>(length_ - 1 - i)] *= static_cast<float>(i) / static_cast<float>(fade);
-    normalise(ir);
+    normalise(ir, weightFromHz);
 }
 
 } // namespace nightrig::amp

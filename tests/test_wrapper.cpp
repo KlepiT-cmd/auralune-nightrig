@@ -5,6 +5,8 @@
 #include "AmpEditor.h"
 #include "NightrigProcessor.h"
 #include "nightrig/amp/HeadNames.h"
+#include "nightrig/bass/BassNames.h"
+#include "nightrig/bass/NightrigBass.h"
 #include "nightrig/drumfx/NightrigDrumFx.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/keysfx/NightrigKeysFx.h"
@@ -128,6 +130,40 @@ TEST("wrapper: choosing a drum and a drum preset are one undo step each") {
     sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
     CHECK(value(p, "drum.type") == 7.0f); CHECK(value(p, "layer.on") == 1.0f);
     p.undo(); CHECK(value(p, "drum.type") == 2.0f); CHECK(value(p, "layer.on") == 0.0f);
+}
+
+TEST("wrapper: bass heads and factory sounds are one undo step each, heads remember their panel") {
+    NightrigProcessor p("nightrig.bass");
+    std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+    const auto pick = [&](int head) { const auto& n = bass::kBassNames[static_cast<size_t>(head)]; clickTitle(*ed, juce::String(n.make) + " " + n.model); };
+    gesture(p, "amp.gain", 8.0f); gesture(p, "amp.deep", 1.0f);
+    pick(5);
+    CHECK(value(p, "amp.head") == 5.0f); CHECK(value(p, "amp.deep") == 0.0f); CHECK_NEAR(value(p, "amp.gain"), bass::headModels()[5].defaults[0], 1e-3);
+    pick(2);
+    CHECK_NEAR(value(p, "amp.gain"), 8.0, 1e-3); CHECK(value(p, "amp.deep") == 1.0f);
+    p.undo(); CHECK(value(p, "amp.head") == 5.0f); CHECK(value(p, "amp.deep") == 0.0f);
+    std::function<juce::ComboBox*(juce::Component&)> find = [&](juce::Component& c) -> juce::ComboBox* {
+        if (auto* b = dynamic_cast<juce::ComboBox*>(&c); b != nullptr && b->getTitle() == "Factory sounds") return b;
+        for (auto* child : c.getChildren()) if (auto* b = find(*child)) return b;
+        return nullptr;
+    };
+    auto* sounds = find(*ed); REQUIRE(sounds != nullptr);
+    CHECK(sounds->getNumItems() == 28);
+    int index = -1; for (int i = 0; i < sounds->getNumItems(); ++i) if (sounds->getItemText(i) == "Synth Bass Saw") index = i;
+    REQUIRE(index >= 0);
+    sounds->setSelectedItemIndex(index, juce::sendNotificationSync);
+    CHECK(value(p, "amp.head") == 6.0f); CHECK(value(p, "synth.on") == 1.0f);
+    p.undo(); CHECK(value(p, "amp.head") == 5.0f); CHECK(value(p, "synth.on") == 0.0f);
+}
+
+TEST("wrapper: bass loads and restores a user cabinet") {
+    const auto file = writeIr("nightrig_bass_ir.wav", 60.0f);
+    NightrigProcessor p("nightrig.bass"), q("nightrig.bass");
+    CHECK(p.loadIrUndoable(file));
+    CHECK(value(p, "cab.type") == static_cast<float>(bass::NightrigBass::kCabUser));
+    CHECK(q.loadStateText(p.saveStateText())); CHECK(q.irLoaded() && q.irFile() == file);
+    p.undo(); CHECK(value(p, "cab.type") == 0.0f);
+    file.deleteFile();
 }
 
 TEST("wrapper: chopping follows the song position of the host") {
@@ -259,35 +295,38 @@ TEST("wrapper: IR files with a silent side, silence or a damaged header (NR2-05)
     const auto many = writeWav("nightrig-test-many.wav", juce::AudioBuffer<float>(12, 64));
     for (int i = 0; i < 2000; ++i) b.setSample(1, i, 0.5f * std::exp(-static_cast<float>(i) / 60.0f));
     const auto right = writeWav("nightrig-test-right.wav", b);
-    NightrigProcessor p("nightrig.amp");
-    CHECK(p.loadIrUndoable(right));
-    p.prepareToPlay(48000.0, 512);
-    juce::MidiBuffer midi; float level = 0.0f;
-    for (int block = 0; block < 20; ++block) {
-        juce::AudioBuffer<float> a(2, 512);
-        for (int i = 0; i < 512; ++i) for (int c = 0; c < 2; ++c) a.setSample(c, i, 0.1f * static_cast<float>(std::sin(kTwoPi * 330.0 * (block * 512 + i) / 48000.0)));
-        p.processBlock(a, midi); level = a.getMagnitude(0, 0, 512);
-    }
-    CHECK(level > 0.01f);
-    CHECK(!p.loadIrUndoable(silent)); CHECK(p.irLoaded()); CHECK(p.irFile() == right);
-    CHECK(!p.loadIrUndoable(many));
-    juce::MemoryBlock bytes; CHECK(right.loadFileAsData(bytes));
     const auto damaged = right.getSiblingFile("nightrig-test-damaged.wav");
-    const auto fmt = [&] { for (size_t i = 0; i + 4 < bytes.getSize(); ++i) if (std::memcmp(static_cast<const char*>(bytes.getData()) + i, "fmt ", 4) == 0) return i + 8; return size_t(0); }();
-    REQUIRE(fmt > 0);
-    for (auto [offset, value, size] : { std::tuple{ size_t(2), 0xFFFFFFFFu, size_t(2) }, { size_t(4), 0x7FFFFFFFu, size_t(4) }, { size_t(4), 0u, size_t(4) } }) {
-        auto copy = bytes; std::memcpy(static_cast<char*>(copy.getData()) + fmt + offset, &value, size);
-        CHECK(damaged.replaceWithData(copy.getData(), copy.getSize()));
-        CHECK(!p.loadIrUndoable(damaged)); CHECK(p.irFile() == right);
+    for (const char* id : { "nightrig.amp", "nightrig.bass" }) {
+        NightrigProcessor p(id);
+        CHECK(p.loadIrUndoable(right));
+        p.prepareToPlay(48000.0, 512);
+        juce::MidiBuffer midi; float level = 0.0f;
+        for (int block = 0; block < 20; ++block) {
+            juce::AudioBuffer<float> a(2, 512);
+            for (int i = 0; i < 512; ++i) for (int c = 0; c < 2; ++c) a.setSample(c, i, 0.1f * static_cast<float>(std::sin(kTwoPi * 330.0 * (block * 512 + i) / 48000.0)));
+            p.processBlock(a, midi); level = a.getMagnitude(0, 0, 512);
+        }
+        CHECK(level > 0.01f);
+        CHECK(!p.loadIrUndoable(silent)); CHECK(p.irLoaded()); CHECK(p.irFile() == right);
+        CHECK(!p.loadIrUndoable(many));
+        juce::MemoryBlock bytes; CHECK(right.loadFileAsData(bytes));
+        const auto fmt = [&] { for (size_t i = 0; i + 4 < bytes.getSize(); ++i) if (std::memcmp(static_cast<const char*>(bytes.getData()) + i, "fmt ", 4) == 0) return i + 8; return size_t(0); }();
+        REQUIRE(fmt > 0);
+        for (auto [offset, value, size] : { std::tuple{ size_t(2), 0xFFFFFFFFu, size_t(2) }, { size_t(4), 0x7FFFFFFFu, size_t(4) }, { size_t(4), 0u, size_t(4) } }) {
+            auto copy = bytes; std::memcpy(static_cast<char*>(copy.getData()) + fmt + offset, &value, size);
+            CHECK(damaged.replaceWithData(copy.getData(), copy.getSize()));
+            CHECK(!p.loadIrUndoable(damaged)); CHECK(p.irFile() == right);
+        }
+        p.releaseResources();
     }
-    p.releaseResources();
     for (const auto& f : { silent, many, right, damaged }) f.deleteFile();
 }
 
-TEST("wrapper: remembered keyboards and drums survive closing the editor and the project (NR2-10)") {
+TEST("wrapper: remembered keyboards, drums and bass heads survive closing the editor and the project (NR2-10)") {
     struct Case { const char *id, *type, *knob; juce::String first, second; };
     for (const auto& c : { Case{ "nightrig.keysfx", "keys.type", "voice.body", keysfx::keyboards()[0].name, keysfx::keyboards()[4].name },
-                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name } }) {
+                           Case{ "nightrig.drumfx", "drum.type", "voice.body", drumfx::drums()[0].name, drumfx::drums()[2].name },
+                           Case{ "nightrig.bass", "amp.head", "amp.gain", "Ampeg SVT", "Hartke HA3500" } }) {
         NightrigProcessor p(c.id);
         gesture(p, c.knob, 8.25f);
         { std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor()); clickTitle(*ed, c.second); }
