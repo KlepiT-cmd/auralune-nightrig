@@ -350,8 +350,11 @@ TEST("wrapper: background work is limited to the rate the module asks for (NR2-0
     auto module = std::make_unique<SlowModule>(); auto* m = module.get(); m->interval = 0.1;
     NightrigProcessor p(std::move(module));
     p.prepareToPlay(48000.0, 256);
+    const auto start = juce::Time::getMillisecondCounterHiRes();
     juce::Thread::sleep(1000);
-    CHECK_MSG(m->updates >= 4 && m->updates <= 11, std::to_string(m->updates));
+    const int updates = m->updates; // read first: a busy machine can sleep much longer
+    const double seconds = (juce::Time::getMillisecondCounterHiRes() - start) * 0.001;
+    CHECK_MSG(updates >= 4 && updates <= seconds / 0.1 + 2.0, std::to_string(updates) + " in " + std::to_string(seconds) + " s");
     CHECK(createModule("nightrig.amp")->updateIntervalSeconds() >= 0.1);
 }
 
