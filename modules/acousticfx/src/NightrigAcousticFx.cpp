@@ -115,6 +115,7 @@ pedals::DriveSection::Settings NightrigAcousticFx::driveSettings() const noexcep
 double NightrigAcousticFx::tailSeconds() const noexcept {
     double tail = 0.05;
     if (params_.getBool(idx_.bodyOn)) tail += 0.35 * std::exp2((params_.get(idx_.bodyRing) - 5.0) / 2.5 + (params_.get(idx_.bodySize) - 5.0) / 5.0); // the lowest resonance rings longest
+    if (params_.getBool(idx_.driveOn)) tail += 0.08; // its low filters at full gain
     if (params_.getBool(idx_.harmonyOn)) tail += 0.07;
     if (params_.getBool(idx_.ensembleOn)) tail += 0.07;
     if (params_.getBool(idx_.stringsOn)) tail += params_.get(idx_.stringsDecay);

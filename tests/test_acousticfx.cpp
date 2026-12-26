@@ -372,7 +372,7 @@ TEST("acousticfx: changing the sample rate of a used instance equals a fresh one
 
 TEST("acousticfx: the reported tail covers what still sounds") {
     for (const Settings& s : { Settings{}, Settings{ { "body.on", 1 }, { "body.mix", 10 }, { "body.ring", 10 }, { "body.size", 10 } }, Settings{ { "harmony.on", 1 }, { "harmony.type", 0 } }, Settings{ { "ensemble.on", 1 }, { "ensemble.detune", 10 } },
-                               Settings{ { "strings.on", 1 }, { "strings.decay", 2 } }, Settings{ { "reverb.on", 1 }, { "reverb.decay", 1 } }, Settings{ { "delay.on", 1 }, { "delay.feedback", 5 } } }) {
+                               Settings{ { "strings.on", 1 }, { "strings.decay", 2 } }, Settings{ { "reverb.on", 1 }, { "reverb.decay", 1 } }, Settings{ { "delay.on", 1 }, { "delay.feedback", 5 } }, Settings{ { "drive.on", 1 }, { "drive.type", 1 }, { "drive.gain", 10 } } }) {
         NightrigAcousticFx m; neutral(m); for (const auto& [id, v] : s) setParam(m, id, v);
         const double tail = m.tailSeconds(); CHECK(tail < 9.0);
         auto b = noise(2, 24000 + static_cast<int>(kFs * (tail + 0.2)), 6);
