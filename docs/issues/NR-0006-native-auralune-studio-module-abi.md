@@ -10,6 +10,7 @@ Stable C ABI shared library for Auralune Studio.
 ## Acceptance criteria
 - [ ] `nightrig_native.h` documents threading rules
 - [ ] ABI test covers enumerate/create/process/state/spectrum
+- [x] ABI 2: song position, offline mode, update interval, automatable flag and user cabinet IR (`tests/test_native.cpp`)
 - [ ] Auralune Studio team confirms loading (cross-repo)
 
 ## IP / licence notes

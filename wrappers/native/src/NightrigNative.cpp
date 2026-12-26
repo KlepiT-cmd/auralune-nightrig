@@ -1,4 +1,5 @@
 #include "nightrig_native.h"
+#include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/core/Version.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
@@ -13,6 +14,8 @@
 struct nr_instance {
     nightrig::ModulePtr module;
     std::vector<float> spectrum;
+    double bpm = 0.0, beat = 0.0;  // audio thread
+    bool playing = false, offline = false;
     std::mutex background; // nr_prepare and nr_update_nonrealtime use the same memory; never taken in nr_process
 };
 
@@ -57,6 +60,7 @@ void nr_process(nr_instance* inst, float* const* ch, int nch, int n, const float
     if (!inst || !ch || nch <= 0 || n <= 0) return;
     ProcessContext ctx;
     ctx.channels = ch; ctx.numChannels = nch; ctx.numSamples = n;
+    ctx.bpm = inst->bpm; ctx.beat = inst->beat; ctx.playing = inst->playing; ctx.offline = inst->offline;
     ctx.sidechain = sc; ctx.numSidechainChannels = sc ? nsc : 0;
     inst->module->process(ctx);
 }
@@ -116,6 +120,30 @@ int nr_spectrum_get(nr_instance* inst, float* out, int maxBins, double* binHz) {
     std::memcpy(out, inst->spectrum.data(), sizeof(float) * static_cast<size_t>(n));
     if (binHz) *binHz = eqm->analyser().binFrequency(1);
     return n;
+}
+
+void nr_set_transport(nr_instance* inst, double bpm, double beat, int playing) {
+    if (!inst) return;
+    const bool valid = std::isfinite(beat);
+    inst->bpm = std::isfinite(bpm) && bpm > 0.0 ? bpm : 0.0;
+    inst->beat = valid ? beat : 0.0;
+    inst->playing = playing != 0 && valid;
+}
+void nr_set_offline(nr_instance* inst, int offline) { if (inst) inst->offline = offline != 0; }
+double nr_update_interval(const nr_instance* inst) { return inst ? inst->module->updateIntervalSeconds() : 0.0; }
+int nr_param_automatable(const nr_instance* inst, int i) {
+    return inst && i >= 0 && i < inst->module->params().size() && inst->module->params().spec(i).automatable ? 1 : 0;
+}
+
+int nr_supports_ir(const nr_instance* inst) { return inst && dynamic_cast<const amp::NightrigAmp*>(inst->module.get()) ? 1 : 0; }
+
+int nr_ir_set(nr_instance* inst, const float* samples, int n, double rate) {
+    auto* amp = inst ? dynamic_cast<amp::NightrigAmp*>(inst->module.get()) : nullptr;
+    if (!amp || n < 0 || (n > 0 && !samples)) return 0;
+    try {
+        if (n == 0) { amp->setUserIr({}, 0.0); return 1; }
+        return amp->setUserIr(std::vector<float>(samples, samples + n), rate) ? 1 : 0;
+    } catch (...) { return 0; }
 }
 
 } // extern "C"

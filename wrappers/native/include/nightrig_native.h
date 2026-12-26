@@ -31,7 +31,7 @@
 extern "C" {
 #endif
 
-#define NR_ABI_VERSION 1
+#define NR_ABI_VERSION 2
 
 typedef struct nr_instance nr_instance;
 
@@ -82,6 +82,24 @@ NR_API int    nr_state_load(nr_instance* inst, const char* data, size_t length);
  * Fills up to max_bins post-processing magnitudes in dB; returns bins written
  * (0 if the module has no analyser). */
 NR_API int    nr_spectrum_get(nr_instance* inst, float* out_db, int max_bins, double* bin_hz);
+
+/* ---- since version 2 ---- */
+
+/* RT-safe, before nr_process() on the same thread: the song position of the first sample
+ * in quarter notes, and whether this is an offline bounce. bpm 0 = unknown.
+ * Without these calls a module runs in free time. While offline, nr_update_nonrealtime()
+ * has to be called before every block, so that every bounce is identical. */
+NR_API void   nr_set_transport(nr_instance* inst, double bpm, double beat, int playing);
+NR_API void   nr_set_offline(nr_instance* inst, int offline);
+/* Shortest time between two background updates that did something, in seconds. */
+NR_API double nr_update_interval(const nr_instance* inst);
+NR_API int    nr_param_automatable(const nr_instance* inst, int index);
+
+/* A cabinet recording of the user's. The host reads the file; the state only names it
+ * (meta.ir.path). Not RT-safe. nr_ir_set() with 0 samples removes it. Returns 1 = ok,
+ * 0 = no such feature, or a length or rate that can't be used. */
+NR_API int    nr_supports_ir(const nr_instance* inst);
+NR_API int    nr_ir_set(nr_instance* inst, const float* samples, int num_samples, double sample_rate);
 
 #ifdef __cplusplus
 }
