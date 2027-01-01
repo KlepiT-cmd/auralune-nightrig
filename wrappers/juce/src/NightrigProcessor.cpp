@@ -1,4 +1,5 @@
 #include "NightrigProcessor.h"
+#include "AcousticEditor.h"
 #include "AmpEditor.h"
 #include "EqEditor.h"
 #include "DrumsEditor.h"
@@ -352,6 +353,7 @@ juce::AudioProcessorEditor* NightrigProcessor::createEditor() {
     if (dynamic_cast<eq::NightrigEq*>(module_.get()) != nullptr) return new EqEditor(*this);
     if (dynamic_cast<keysfx::NightrigKeysFx*>(module_.get()) != nullptr) return new KeysEditor(*this);
     if (dynamic_cast<drumfx::NightrigDrumFx*>(module_.get()) != nullptr) return new DrumsEditor(*this);
+    if (dynamic_cast<acousticfx::NightrigAcousticFx*>(module_.get()) != nullptr) return new AcousticEditor(*this);
     return new juce::GenericAudioProcessorEditor(*this);
 }
 

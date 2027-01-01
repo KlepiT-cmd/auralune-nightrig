@@ -65,6 +65,14 @@ Effects: gate, body/attack/sustain/tone, bus compressor, drives (Tape Warmth, Tu
 that answers each hit (Sub Boom, Kick Punch, Snare Crack, Clap, Long Bass, Electro Tom), gated reverb, plus the shared lo-fi,
 chop, modulation, delay and reverb. See `docs/dsp/nightrig-drumfx.md`.
 
+## Nightrig Acoustic FX (owner request 2026-12-23)
+
+Module id `nightrig.acousticfx`; working name, not yet confirmed by the owner. Effects for acoustic and orchestral tracks, not a playable
+instrument. Instruments: Steel Guitar, Nylon Guitar, Mandolin & Banjo, Harp, Cimbalom, Violin & Viola, Cello & Contrabass, String Section,
+Trumpet, Trombone & Horn, Brass Section, Saxophone, Flute & Recorder, Clarinet & Oboe, Accordion, Harmonica. Effects: noise taming, swell,
+ten bodies, seven mutes, drives (Ribbon Mic, Tube Mic, Bullet Mic, Folk Amp), polyphonic harmony, resonant strings, ensemble and musette, plus the
+shared compressor, modulation, delay and reverb. See `docs/dsp/nightrig-acousticfx.md`.
+
 ## Nightrig Drums (§4.3)
 Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
 **Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** (generic stand-ins for the
