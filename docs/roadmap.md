@@ -18,6 +18,7 @@ the previous one has open blocking bugs (unless the owner says so).
 Mastering Suite. Amp heads first, then pedals, then effects for piano and other instruments: Nightrig Keys FX is the first of these
 (first version, `docs/dsp/nightrig-keysfx.md`), Nightrig Drum FX the second (first version, `docs/dsp/nightrig-drumfx.md`), Nightrig Bass with eight bass heads the third (first version, `docs/dsp/nightrig-bass.md`).
 Nightrig Acoustic FX covers strings, brass, woodwinds and folk instruments (first version, `docs/dsp/nightrig-acousticfx.md`).
+Nightrig Vocal FX covers voices (first version, `docs/dsp/nightrig-vocalfx.md`).
 
 ## Phase 0 — current state (2026-12-17)
 - ✅ Core library, state format, Nightrig EQ, native ABI, render/bench tools — 33 tests green on Linux.

@@ -152,7 +152,7 @@ void Delay::reset(bool on, double seconds) noexcept {
     tail_ = 0.0;
 }
 
-void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, double feedback, double tone, double mix, bool pingPong) noexcept {
+void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, double feedback, double tone, double mix, bool pingPong, const float* gate) noexcept {
     const double target = std::clamp(seconds, 0.001, kMaxSeconds) * sr_;
     send_.setTarget(on ? 1.0f : 0.0f);
     dry_.setTarget(on ? dryGain(mix) : 1.0f);
@@ -182,7 +182,7 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
     for (int i = 0; i < n; ++i) {
         time_ += glide_ * (target - time_);
         lpA_ += lpStep;
-        const float send = send_.next(), dry = dry_.next(), wet = wet_.next(), fb = feedback_.next(), cross = cross_.next();
+        const float send = send_.next(), dry = dry_.next(), wet = wet_.next() * (gate != nullptr ? gate[i] : 1.0f), fb = feedback_.next(), cross = cross_.next();
         float out[2] = {};
         for (int c = 0; c < nch; ++c) {
             const auto k = static_cast<size_t>(c);

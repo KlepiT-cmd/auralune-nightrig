@@ -13,7 +13,7 @@ using namespace nightrig;
 using namespace nrtest;
 
 static constexpr double kFs = 48000.0;
-static const char* const kEffects[] = { "keysfx", "drumfx", "bass", "acousticfx" }; // modules that follow the song position or tempo
+static const char* const kEffects[] = { "keysfx", "drumfx", "vocalfx", "bass", "acousticfx" }; // modules that follow the song position or tempo
 
 static void allOff(Module& m) {
     for (int i = 0; i < m.params().size(); ++i) if (m.params().spec(i).kind == ParamKind::Bool) m.params().set(i, 0.0f);

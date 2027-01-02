@@ -43,6 +43,7 @@ jobs:
           "$bin" nightrig.bass
           "$bin" nightrig.keysfx
           "$bin" nightrig.drumfx
+          "$bin" nightrig.vocalfx
           "$bin" nightrig.acousticfx
 
   plugins:

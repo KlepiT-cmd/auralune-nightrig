@@ -65,6 +65,16 @@ Effects: gate, body/attack/sustain/tone, bus compressor, drives (Tape Warmth, Tu
 that answers each hit (Sub Boom, Kick Punch, Snare Crack, Clap, Long Bass, Electro Tom), gated reverb, plus the shared lo-fi,
 chop, modulation, delay and reverb. See `docs/dsp/nightrig-drumfx.md`.
 
+## Nightrig Vocal FX (owner request 2026-12-23)
+
+Module id `nightrig.vocalfx`; working name, not yet confirmed by the owner. Effects for a recorded or live voice. Voices: Lead Vocal,
+Soft & Airy, Rock Vocal, Rap, Scream, Backing Vocals, Spoken Voice, Electronic Voice. Effects: clean-up (low cut, de-ess, de-pop,
+breath, gate), tune (key and scale, shift, formant), two-speed compressor, drives (Preamp Warmth, Tube Shout, Torn Preamp, Scream
+Fuzz), harmonies on the scale, robot (Talking Synth, Robot, Chord Machine, Whisper, Talk Box), doubler, small speakers (Telephone,
+Old Radio, Megaphone, Walkie-Talkie, Worn Cassette), ducked delay and reverb, plus the shared chop and modulation. It covers the
+real-time part of pitch correction (§4.7 item 4); key detection and the graphical note editor are not started.
+See `docs/dsp/nightrig-vocalfx.md`.
+
 ## Nightrig Bass (owner request 2026-12-23)
 
 Module id `nightrig.bass`; working name. **The name and the archetype names below are proposals, not yet approved by the owner.**

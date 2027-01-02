@@ -41,6 +41,8 @@ file(GLOB NIGHTRIG_KEYS_PRESETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/presets/
 juce_add_binary_data(nightrig_keys_presets HEADER_NAME KeysPresetData.h NAMESPACE KeysPresetData SOURCES ${NIGHTRIG_KEYS_PRESETS})
 file(GLOB NIGHTRIG_DRUM_PRESETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/presets/drumfx/*.nrpreset)
 juce_add_binary_data(nightrig_drum_presets HEADER_NAME DrumPresetData.h NAMESPACE DrumPresetData SOURCES ${NIGHTRIG_DRUM_PRESETS})
+file(GLOB NIGHTRIG_VOCAL_PRESETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/presets/vocalfx/*.nrpreset)
+juce_add_binary_data(nightrig_vocal_presets HEADER_NAME VocalPresetData.h NAMESPACE VocalPresetData SOURCES ${NIGHTRIG_VOCAL_PRESETS})
 file(GLOB NIGHTRIG_ACOUSTIC_PRESETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/presets/acousticfx/*.nrpreset)
 juce_add_binary_data(nightrig_acoustic_presets HEADER_NAME AcousticPresetData.h NAMESPACE AcousticPresetData SOURCES ${NIGHTRIG_ACOUSTIC_PRESETS})
 
@@ -77,10 +79,11 @@ function(nightrig_add_plugin target)
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/DrumsEditor.cpp
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/EditorParts.cpp
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/KeysEditor.cpp
-        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/EqEditor.cpp)
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/EqEditor.cpp
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/VocalsEditor.cpp)
     target_compile_definitions(${target} PUBLIC
         JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
-    target_link_libraries(${target} PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets nightrig_acoustic_presets
+    target_link_libraries(${target} PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets nightrig_vocal_presets nightrig_acoustic_presets
         juce::juce_audio_utils juce::juce_audio_processors
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
     if(NIGHTRIG_BUILD_CLAP)
@@ -103,6 +106,9 @@ nightrig_add_plugin(NightrigKeysFX NAME "Nightrig Keys FX" CODE NrKf
 nightrig_add_plugin(NightrigDrumFX NAME "Nightrig Drum FX" CODE NrDf
                     ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Drums.cpp
                     VST3 Fx Dynamics AAX AAX_ePlugInCategory_Dynamics CLAP audio-effect multi-effects drum stereo)
+nightrig_add_plugin(NightrigVocalFX NAME "Nightrig Vocal FX" CODE NrVf
+                    ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Vocals.cpp
+                    VST3 Fx "Pitch Shift" AAX AAX_ePlugInCategory_PitchShift CLAP audio-effect multi-effects pitch-shifter stereo)
 nightrig_add_plugin(NightrigAcousticFX NAME "Nightrig Acoustic FX" CODE NrAc
                     ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginEntry_Acoustic.cpp
                     VST3 Fx Modulation AAX AAX_ePlugInCategory_Modulation CLAP audio-effect multi-effects stereo)
@@ -112,10 +118,10 @@ if(NIGHTRIG_BUILD_WRAPPER_TESTS)
     enable_testing()
     juce_add_console_app(nightrig_wrapper_tests PRODUCT_NAME "nightrig_wrapper_tests")
     target_sources(nightrig_wrapper_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/test_wrapper.cpp
-        src/NightrigProcessor.cpp src/AcousticEditor.cpp src/AmpEditor.cpp src/BassEditor.cpp src/DrumsEditor.cpp src/EditorParts.cpp src/EqEditor.cpp src/KeysEditor.cpp)
+        src/NightrigProcessor.cpp src/AcousticEditor.cpp src/AmpEditor.cpp src/BassEditor.cpp src/DrumsEditor.cpp src/EditorParts.cpp src/EqEditor.cpp src/KeysEditor.cpp src/VocalsEditor.cpp)
     target_include_directories(nightrig_wrapper_tests PRIVATE src ${PROJECT_SOURCE_DIR}/tests)
     target_compile_definitions(nightrig_wrapper_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
-    target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets nightrig_acoustic_presets
+    target_link_libraries(nightrig_wrapper_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets nightrig_vocal_presets nightrig_acoustic_presets
         juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
     add_test(NAME wrapper COMMAND nightrig_wrapper_tests)
 
@@ -123,10 +129,10 @@ if(NIGHTRIG_BUILD_WRAPPER_TESTS)
     # Own binary: it pumps the message loop (modal loops) to let the latency timer run.
     juce_add_console_app(nightrig_wrapper_fix_tests PRODUCT_NAME "nightrig_wrapper_fix_tests")
     target_sources(nightrig_wrapper_fix_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/test_wrapper_fixes.cpp
-        src/NightrigProcessor.cpp src/AcousticEditor.cpp src/AmpEditor.cpp src/BassEditor.cpp src/DrumsEditor.cpp src/EditorParts.cpp src/EqEditor.cpp src/KeysEditor.cpp)
+        src/NightrigProcessor.cpp src/AcousticEditor.cpp src/AmpEditor.cpp src/BassEditor.cpp src/DrumsEditor.cpp src/EditorParts.cpp src/EqEditor.cpp src/KeysEditor.cpp src/VocalsEditor.cpp)
     target_include_directories(nightrig_wrapper_fix_tests PRIVATE src ${PROJECT_SOURCE_DIR}/tests)
     target_compile_definitions(nightrig_wrapper_fix_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_MODAL_LOOPS_PERMITTED=1)
-    target_link_libraries(nightrig_wrapper_fix_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets nightrig_acoustic_presets
+    target_link_libraries(nightrig_wrapper_fix_tests PRIVATE nightrig_modules nightrig_ui nightrig_assets nightrig_bass_presets nightrig_keys_presets nightrig_drum_presets nightrig_vocal_presets nightrig_acoustic_presets
         juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
     add_test(NAME wrapper_fixes COMMAND nightrig_wrapper_fix_tests)
 endif()

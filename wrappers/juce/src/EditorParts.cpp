@@ -68,9 +68,15 @@ void PedalPanel::paint(juce::Graphics& g) {
 
 void PedalPanel::resized() {
     auto r = getLocalBounds().reduced(5, 5);
-    on_.setBounds(r.removeFromTop(24));
-    auto selector = r.removeFromTop(26);
-    if (type_.isVisible()) type_.setBounds(selector.reduced(3, 1));
+    if (getHeight() < 130) { // low panels: switch and type share one line, the knobs get the rest
+        auto top = r.removeFromTop(24);
+        if (type_.isVisible()) type_.setBounds(top.removeFromRight(top.getWidth() * 11 / 20).withTrimmedLeft(4));
+        on_.setBounds(top);
+    } else {
+        on_.setBounds(r.removeFromTop(24));
+        auto selector = r.removeFromTop(26);
+        if (type_.isVisible()) type_.setBounds(selector.reduced(3, 1));
+    }
     r.removeFromTop(2);
     const int w = r.getWidth() / juce::jmax(1, numKnobs());
     for (auto& k : knobs_) k->setBounds(r.removeFromLeft(w));
