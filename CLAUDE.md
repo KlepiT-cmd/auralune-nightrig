@@ -45,6 +45,9 @@ samples, impulse responses or artwork from Avid, Image-Line or anyone else.
    notes may reference what an archetype is inspired by; shipped UI, presets
    and marketing may not use the trademarks. Any "inspired by" wording needs
    an owner-approved legal review recorded in an ADR.
+   *Exception (owner request 2026-12-22, ADR 0004):* Nightrig Amp shows the
+   make and model of each modelled head as plain text, from one table
+   (`HeadNames.h`). Still no logos, artwork or faceplate layouts.
 2. **No scraped content.** Do not download drum samples, cabinet IRs, amp
    captures or presets from the internet and ship them. Shipped samples/IRs/
    captures must be: recorded by the project, synthesized by the project, or

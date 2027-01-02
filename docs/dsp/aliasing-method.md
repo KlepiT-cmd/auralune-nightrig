@@ -24,4 +24,6 @@ aliasing measured and recorded per module in this folder (`<module>.md`).
 ## Records
 | Module | Nonlinear stages | Result |
 |---|---|---|
+| Nightrig Amp | up to 5 triodes, phase inverter, push-pull output | see `nightrig-amp.md`: budget not met by five of the eight heads; separate amplifier limits, partial record (no sweep, 15 kHz or other rates yet) |
+| Pedals (in Nightrig Amp) | drive: 1–2 clippers, octave rectifier; delay: tape saturation in the loop | see `nightrig-pedals.md`: drive recorded at 1 kHz only, Silicon and Octave fuzz miss the budget in every mode (separate pedal limits); delay meets it at −6 dBFS |
 | Nightrig EQ | none (linear filters; dynamic gain is a slow control signal) | N/A — documented in `nightrig-eq.md` |

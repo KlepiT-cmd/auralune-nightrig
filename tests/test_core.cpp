@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "TestFramework.h"
 #include "TestUtil.h"
 #include "nightrig/core/Analysis.h"

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 
 namespace nightrig {
@@ -32,6 +33,7 @@ public:
         return current_;
     }
     bool isSmoothing() const noexcept { return remaining_ > 0; }
+    int remaining() const noexcept { return remaining_; } // samples until the target is reached
     float current() const noexcept { return current_; }
     float target() const noexcept { return target_; }
 private:

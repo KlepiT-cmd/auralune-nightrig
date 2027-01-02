@@ -65,7 +65,9 @@ bool writeWav(const std::string& path, const WavData& data, std::string& error) 
     f.write("data", 4); w32(f, dataBytes);
     for (uint32_t i = 0; i < frames; ++i)
         for (uint16_t c = 0; c < chans; ++c) f.write(reinterpret_cast<const char*>(&data.channels[c][i]), 4);
-    return static_cast<bool>(f);
+    f.close(); // flush and close are checked too (RD-H1)
+    if (f.fail()) { error = "write failed: " + path; return false; }
+    return true;
 }
 
 uint64_t hashAudio(const WavData& data) {

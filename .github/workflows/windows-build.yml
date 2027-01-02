@@ -1,0 +1,43 @@
+name: Windows build (Nightrig plugins)
+
+# Builds a ready-to-use Windows package for the owner: VST3 + Standalone .exe (+ CLAP).
+# Run it from the Actions tab ("Run workflow") or it runs on every push to develop/main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [develop]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset plugins
+      - name: Build
+        run: cmake --build --preset plugins --parallel
+      - name: Package
+        shell: bash
+        run: |
+          set -e
+          mkdir -p pkg
+          for product in "Nightrig Amp" "Nightrig Keys FX" "Nightrig Drum FX" "Nightrig Acoustic FX" "Nightrig EQ"; do
+            vst3=$(find build-plugins -type d -name "$product.vst3" -path "*/Release/VST3/*" | head -1)
+            exe=$(find build-plugins -type f -name "$product.exe" -path "*/Release/Standalone/*" | head -1)
+            clap=$(find build-plugins -name "$product.clap" -path "*/Release/CLAP/*" | head -1 || true)
+            echo "$product | VST3: $vst3 | Standalone: $exe | CLAP: $clap"
+            test -n "$vst3" && test -n "$exe"
+            ls -R "$vst3"
+            cp -r "$vst3" pkg/
+            cp "$exe" pkg/
+            if [ -n "$clap" ]; then cp -r "$clap" pkg/; fi
+          done
+          cp -r presets pkg/
+          cp docs/install-windows-HU.md pkg/TELEPITES.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nightrig-Windows
+          path: pkg/
+          retention-days: 90

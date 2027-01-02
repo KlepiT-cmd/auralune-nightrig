@@ -11,6 +11,6 @@
     { "name": "plugins", "configurePreset": "plugins", "configuration": "Release" }
   ],
   "testPresets": [
-    { "name": "dev", "configurePreset": "dev", "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } }
+    { "name": "dev", "configurePreset": "dev", "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true }, "execution": { "timeout": 300 } }
   ]
 }
