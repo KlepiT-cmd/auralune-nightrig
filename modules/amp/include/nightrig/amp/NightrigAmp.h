@@ -20,8 +20,7 @@ namespace nightrig::amp {
 constexpr int kCabBlock = 128;
 constexpr int kControlInterval = 32;         // pots are re-evaluated this often (samples)
 
-/** Base-rate multiple for a quality mode; lower at high sample rates. */
-int oversamplingFactor(QualityMode q, double sampleRate) noexcept;
+using nightrig::oversamplingFactor;
 
 class NightrigAmp final : public Module {
 public:
@@ -43,8 +42,15 @@ public:
     double tailSeconds() const noexcept override;
     bool updateNonRealtime() override;
 
-    /** Non-RT: provide the impulse response used by the "User IR" cabinet. */
-    void setUserIr(std::vector<float> samples, double sampleRate);
+    static constexpr double kMinIrRate = 8000.0, kMaxIrRate = 384000.0, kMaxIrSeconds = 2.0;
+    static constexpr int kMaxIrChannels = 8;
+    /** Non-RT: provide the impulse response used by the "User IR" cabinet; empty removes it.
+        False for a silent one or an impossible sample rate: the current one stays. */
+    bool setUserIr(std::vector<float> samples, double sampleRate);
+    /** The channel of an impulse response file to use. Not the sum: spaced microphones would cancel. */
+    static int loudestChannel(const float* const* ch, int numChannels, int n) noexcept;
+    /** Designing a cabinet takes milliseconds: a moving microphone is followed ten times a second. */
+    double updateIntervalSeconds() const noexcept override { return 0.1; }
     bool hasUserIr() const;
 
     /** The cabinet in use after resolving "Matched" (UI). */

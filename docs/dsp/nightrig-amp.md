@@ -53,6 +53,18 @@ Not recorded yet: 15 kHz, the sweep, other drive settings, 44.1 and 96 kHz.
 
 The pedals around the head are described in [nightrig-pedals.md](nightrig-pedals.md).
 
+## Your own impulse response
+WAV, AIFF or FLAC, 8–384 kHz, up to 8 channels; the first 2 s are read. The loudest channel is used, not the sum, because spaced
+microphones would partly cancel. Silent or damaged files are refused and the current cabinet stays.
+
+## Switching while playing
+A new head, channel, quality or input fades out, switches in silence, lets the filters settle for 5 ms and fades in. The gap below
+−20 dB is about 7 ms for a head and 11 ms for a quality change (measured with 220 Hz; about 9 to 10 ms for a head at 1 kHz), without a click. This is a decision, not an
+oversight: a gapless change needs a second amplifier running in parallel, at double the CPU during the change. The new latency is reported to the
+host up to 33 ms later.
+
+A moving microphone is followed ten times a second during playback; changes in between are merged. Offline renders follow every block.
+
 ## Latency and CPU
 Latency at 48 kHz: 37 / 39 / 40 samples (Eco / Normal / Ultra), about 0.8 ms. CPU on the CI-class Linux
 machine, one core, block 256: Eco 2.6–4.2 %, Normal 3.9–7.3 %, Ultra 6.3–11.4 % (`nightrig-bench nightrig.amp`).

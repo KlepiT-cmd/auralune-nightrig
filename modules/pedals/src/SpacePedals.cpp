@@ -84,7 +84,9 @@ void Modulation::process(float* const* ch, int nch, int n, bool on, int type, do
             const double x = ch[c][i];
             double y = x;
             // Quarter-cycle offset between the sides: wide, and still fine in mono.
-            const double lfo = std::sin(kTwoPi * (phase_ + (kind == ModType::Tremolo ? 0.0 : 0.25 * c)));
+            // The stereo tremolo swings from side to side; tremolo and scanner move both sides together.
+            const double offset = kind == ModType::Tremolo || kind == ModType::ScannerVibrato ? 0.0 : kind == ModType::StereoTremolo ? 0.5 : 0.25;
+            const double lfo = std::sin(kTwoPi * (phase_ + offset * c));
             switch (kind) {
                 case ModType::Chorus: {
                     line.push(static_cast<float>(x));
@@ -110,6 +112,13 @@ void Modulation::process(float* const* ch, int nch, int n, bool on, int type, do
                     y = (x + m * v) / (1.0 + 0.4 * m);
                     break;
                 }
+                case ModType::ScannerVibrato: { // half mix = chorus-vibrato, full mix = vibrato only
+                    line.push(static_cast<float>(x));
+                    const double wet = line.read((0.0012 + 0.0009 * d * lfo) * sr_);
+                    y = x + m * (wet - x);
+                    break;
+                }
+                case ModType::StereoTremolo:
                 case ModType::Tremolo:
                 default: y = x * (1.0 - m * d * (0.5 + 0.5 * lfo)); break;
             }
@@ -166,6 +175,7 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
         tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Time and Feedback while ringing
     }
     ring_ = ring;
+    for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n); // one bad sample would circulate forever
     const double lpTo = lowpass(900.0 * std::pow(12.0, tone_.skip(n)), sr_);
     if (jump) lpA_ = lpTo;
     const double lpStep = (lpTo - lpA_) / n;
@@ -194,6 +204,10 @@ void Delay::process(float* const* ch, int nch, int n, bool on, double seconds, d
         for (int c = 0; c < nch; ++c) ch[c][i] = dry * ch[c][i] + wet * out[c];
     }
     lpA_ = lpTo;
+}
+
+double repeatSeconds(double seconds, double feedback) noexcept {
+    return seconds * (1.0 + 60.0 / (-20.0 * std::log10(std::clamp(feedback, 1e-3, 0.95))));
 }
 
 // --- Reverb -----------------------------------------------------------------
@@ -248,7 +262,7 @@ void Reverb::reset(bool on, int type) noexcept {
     tail_ = 0.0;
 }
 
-void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix) noexcept {
+void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix, const float* gate) noexcept {
     send_.setTarget(on ? 1.0f : 0.0f);
     dry_.setTarget(on ? dryGain(mix) : 1.0f);
     wet_.setTarget(wetGain(mix));
@@ -267,6 +281,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
         tail_ = std::min(ring, tail_ + std::max(0.0, ring - ring_) - n); // follow Decay while ringing
     }
     ring_ = ring;
+    for (int c = 0; c < nch; ++c) sanitizeBuffer(ch[c], n); // one bad sample would circulate forever
     active_.setTarget(type == type_ ? 1.0f : 0.0f); // a new type fades the old tail out first
 
     const auto& v = voice(type_);
@@ -316,7 +331,7 @@ void Reverb::process(float* const* ch, int nch, int n, bool on, int type, double
         }
         phase_ += lfoStep;
         if (phase_ >= 1.0) phase_ -= 1.0;
-        const double act = active_.next(), wet = wet_.next() * act;
+        const double act = active_.next(), wet = wet_.next() * act * (gate != nullptr ? static_cast<double>(gate[i]) : 1.0);
         const float dry = dry_.next();
         const double left = y[0] - y[2] + y[4] - y[6], right = y[1] - y[3] + y[5] - y[7];
         // Hadamard matrix: lossless mixing of the eight lines.

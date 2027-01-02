@@ -54,6 +54,7 @@ public:
     double tailSeconds() const noexcept override;
     bool supportsSidechain() const noexcept override { return true; }
     bool updateNonRealtime() override;
+    double updateIntervalSeconds() const noexcept override { return 0.04; }
 
     /** UI helpers (message thread). */
     double responseDb(double freqHz, int channel) const;     // static curve, channel 0 = stereo/mid, 1 = side
@@ -124,7 +125,8 @@ private:
     LengthXfade xstate_ = LengthXfade::Idle;
     int warmLen_ = 0, warmed_ = 0, xfadePos_ = 0, xfadeLen_ = 480;
     std::array<std::vector<float>, kMaxChannels> xbuf_;
-    uint32_t designedCounter_ = 0xffffffffu;
+    static constexpr uint32_t kNothingDesigned = 0xffffffffu;
+    std::atomic<uint32_t> designedCounter_{ kNothingDesigned }; // reset() on another thread can ask for a new design
     std::array<FFT, 3> designFft_;
     std::vector<std::complex<float>> designBuf_;
     std::vector<float> designKernel_;

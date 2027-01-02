@@ -1,9 +1,11 @@
 #pragma once
+#include "TestFramework.h"
 #include <algorithm>
 #include "nightrig/core/Module.h"
 #include "nightrig/core/Platform.h"
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace nrtest {
@@ -52,6 +54,10 @@ inline double rms(const std::vector<float>& v, size_t from = 0, size_t to = 0) {
 
 inline double db(double g) { return 20.0 * std::log10(std::max(g, 1e-30)); }
 
-inline void setParam(nightrig::Module& m, const char* id, float v) { m.params().set(m.params().indexOf(id), v); }
+inline void setParam(nightrig::Module& m, const char* id, float v) {
+    const int index = m.params().indexOf(id);
+    if (index < 0) { fail(__FILE__, __LINE__, std::string("unknown parameter ") + id); return; } // a typo would write outside the store
+    m.params().set(index, v);
+}
 
 } // namespace nrtest

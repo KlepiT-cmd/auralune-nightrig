@@ -24,7 +24,7 @@ private:
     int mask_ = 3, pos_ = 0, cleared_ = 0;
 };
 
-enum class ModType : int { Chorus = 0, Flanger, Phaser, Tremolo, kCount };
+enum class ModType : int { Chorus = 0, Flanger, Phaser, Tremolo, StereoTremolo, ScannerVibrato, kCount };
 
 class Modulation {
 public:
@@ -67,6 +67,10 @@ private:
     std::array<double, 2> low_{}, high_{};
 };
 
+constexpr double kMaxTailSeconds = 30.0; // longest tail a module reports: hosts wait and bounce this long
+/** Time until the repeats have fallen by 60 dB. feedback 0..1 as given to Delay. */
+double repeatSeconds(double seconds, double feedback) noexcept;
+
 enum class ReverbType : int { Spring = 0, Room, Plate, Hall, kCount };
 
 /** Eight-line feedback delay network; the spring adds a dispersive all-pass chain. */
@@ -74,8 +78,8 @@ class Reverb {
 public:
     void prepare(double sampleRate);
     void reset(bool on, int type) noexcept;
-    /** decay = RT60 in seconds, tone and mix 0..1. */
-    void process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix) noexcept;
+    /** decay = RT60 in seconds, tone and mix 0..1. gate: gain for the reverb alone, one per sample; nullptr = open. */
+    void process(float* const* ch, int nch, int n, bool on, int type, double decay, double tone, double mix, const float* gate = nullptr) noexcept;
     bool ringing() const noexcept { return tail_ > 0.0; }
 private:
     static constexpr int kLines = 8, kDiffusers = 4, kSpring = 96;

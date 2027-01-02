@@ -23,6 +23,10 @@ No pedal adds latency: the drive runs inside the head's oversampled section.
 Delay and reverb ring out when switched off, also when a preset switches them off (spillover), and the reported tail
 includes the ring-out. Changing the reverb type fades the old tail out instead.
 
+The reported tail never exceeds 30 s, in any module, because hosts wait and bounce that long. With the longest Time and Feedback near
+maximum the repeats last longer: at 1.5 s and full Feedback they are only 15–34 dB down after 30 s (depending on Tone) and need
+50 s or more to fall by 60 dB. To keep all of it in a bounce, extend the selection in the host.
+
 ## Gain staging
 Drive Level 5 is unity loudness at Drive 5 within ±2.5 dB for a −10 dBFS peak guitar signal (tested); Clean Boost adds its gain on top.
 Mix at 5 or below leaves the direct sound of delay and reverb at full level.

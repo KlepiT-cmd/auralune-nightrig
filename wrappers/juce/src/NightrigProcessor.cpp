@@ -1,12 +1,18 @@
 #include "NightrigProcessor.h"
+#include "AcousticEditor.h"
 #include "AmpEditor.h"
 #include "EqEditor.h"
+#include "DrumsEditor.h"
+#include "KeysEditor.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/eq/NightrigEq.h"
 #include "nightrig/modules/Registry.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <array>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 
 namespace nightrig::juce_wrapper {
 
@@ -14,19 +20,25 @@ namespace nightrig::juce_wrapper {
 class NightrigProcessor::Worker : public juce::Thread {
 public:
     explicit Worker(NightrigProcessor& p) : juce::Thread("Nightrig worker"), p_(p) {}
-    ~Worker() override { stopThread(2000); }
+    ~Worker() override { stop(); }
+    /** Waits as long as a running design takes. With a time limit JUCE would kill the thread
+        in the middle of its work, with the memory and the lock it is using. */
+    void stop() { stopThread(-1); }
     void run() override {
         while (!threadShouldExit()) {
             {
                 const juce::ScopedLock lock(p_.workerLock_);
                 // Offline renders update in processBlock instead, so that every bounce is identical.
-                if (!p_.isNonRealtime()) p_.module_->updateNonRealtime();
+                const double now = juce::Time::getMillisecondCounterHiRes();
+                if (!p_.isNonRealtime() && now >= next_ && p_.module_->updateNonRealtime())
+                    next_ = now + 1000.0 * p_.module_->updateIntervalSeconds();
             }
             wait(15);
         }
     }
 private:
     NightrigProcessor& p_;
+    double next_ = 0.0; // earliest time of the next update, ms
 };
 
 juce::AudioProcessor::BusesProperties NightrigProcessor::makeBuses(const Module& m) {
@@ -116,9 +128,9 @@ bool NightrigProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 
 void NightrigProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     // prepare() reallocates module memory: stop the worker first, restart after.
-    worker_->stopThread(2000);
+    worker_->stop();
     pushHostParamsToModule();
-    module_->prepare(sampleRate, juce::jmax(16, samplesPerBlock), juce::jmax(1, getMainBusNumOutputChannels()));
+    { const juce::ScopedLock lock(workerLock_); module_->prepare(sampleRate, juce::jmax(16, samplesPerBlock), juce::jmax(1, getMainBusNumOutputChannels())); }
     setLatencySamples(module_->latencySamples());
     worker_->startThread(juce::Thread::Priority::low);
 }
@@ -141,6 +153,11 @@ void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     ctx.numChannels = main.getNumChannels();
     ctx.numSamples = buffer.getNumSamples();
     ctx.offline = isNonRealtime();
+    if (auto* playHead = getPlayHead()) if (const auto now = playHead->getPosition()) {
+        ctx.bpm = now->getBpm().orFallback(0.0);
+        ctx.beat = now->getPpqPosition().orFallback(0.0);
+        ctx.playing = now->getIsPlaying() && now->getPpqPosition().hasValue();
+    }
     // NR-02: the bus view owns the channel-pointer array, so it must outlive process().
     // Copy the pointers into a fixed array that lives for the whole call.
     std::array<const float*, 2> scPtrs{};
@@ -157,13 +174,42 @@ void NightrigProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     // Latency changes are reported by timerCallback() on the message thread (NR-03).
 }
 
+// The settings remembered for the other instruments belong to the project, not to presets or undo steps.
+static const std::string kMemoryKey = "memory.";
+
 void NightrigProcessor::getStateInformation(juce::MemoryBlock& dest) {
-    const auto text = saveStateText(); // host params snapshot, even with audio stopped (NR-04)
+    StateMap meta;
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        for (const auto& [type, settings] : memory_) {
+            std::ostringstream os;
+            os.imbue(std::locale::classic());
+            os << std::setprecision(9);
+            for (const auto& [id, v] : settings) os << id << ' ' << v << ' ';
+            meta[kMemoryKey + std::to_string(type)] = os.str();
+        }
+    }
+    const auto text = saveStateText(meta);
     dest.replaceAll(text.data(), text.size());
 }
 
 void NightrigProcessor::setStateInformation(const void* data, int size) {
-    if (loadStateText(std::string(static_cast<const char*>(data), static_cast<size_t>(size)))) discardHistory();
+    const std::string text(static_cast<const char*>(data), static_cast<size_t>(size));
+    if (!loadStateText(text)) return;
+    discardHistory();
+    StateMap map; std::string error;
+    state::parse(text, map, error);
+    const std::string prefix = "meta." + kMemoryKey;
+    const juce::ScopedLock lock(memoryLock_);
+    memory_.clear();
+    for (const auto& [key, value] : map) {
+        if (key.rfind(prefix, 0) != 0) continue;
+        std::istringstream is(value);
+        is.imbue(std::locale::classic());
+        auto& settings = memory_[juce::String(key.substr(prefix.size())).getIntValue()];
+        std::string id; float v = 0.0f;
+        while (is >> id >> v) settings.emplace_back(id, v);
+    }
 }
 
 bool NightrigProcessor::loadStateText(const std::string& text) {
@@ -186,7 +232,7 @@ bool NightrigProcessor::loadStateText(const std::string& text) {
 }
 
 std::string NightrigProcessor::saveStateText(StateMap meta) const {
-    // The host parameters are the truth: without running audio the module has not seen them yet.
+    // The host parameters are the truth: without running audio the module has not seen them yet (NR-04).
     pushHostParamsToModule();
     if (irFile() != juce::File()) meta["ir.path"] = irFile().getFullPathName().toStdString();
     return module_->saveState(meta);
@@ -207,12 +253,16 @@ bool NightrigProcessor::readIr(const juce::File& file) {
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-    if (reader == nullptr || reader->lengthInSamples <= 0 || !(reader->sampleRate > 0.0)) return false;
-    const int n = static_cast<int>(juce::jmin<juce::int64>(reader->lengthInSamples, static_cast<juce::int64>(reader->sampleRate)));
-    juce::AudioBuffer<float> buffer(static_cast<int>(reader->numChannels), n);
-    if (!reader->read(&buffer, 0, n, 0, true, true)) return false;
-    const auto* d = buffer.getReadPointer(0); // a stereo IR contributes its left channel
-    amp->setUserIr(std::vector<float>(d, d + n), reader->sampleRate);
+    using Amp = amp::NightrigAmp;
+    // The header decides how much memory is needed, so it is checked first: a damaged file can claim anything.
+    if (reader == nullptr || reader->lengthInSamples <= 0 || !(reader->sampleRate >= Amp::kMinIrRate && reader->sampleRate <= Amp::kMaxIrRate)
+        || reader->numChannels < 1 || reader->numChannels > static_cast<unsigned int>(Amp::kMaxIrChannels)) return false;
+    const int n = static_cast<int>(juce::jmin<juce::int64>(reader->lengthInSamples, static_cast<juce::int64>(Amp::kMaxIrSeconds * reader->sampleRate)));
+    const int channels = static_cast<int>(reader->numChannels);
+    juce::AudioBuffer<float> buffer(channels, n);
+    if (!reader->read(buffer.getArrayOfWritePointers(), channels, 0, n)) return false;
+    const auto* d = buffer.getReadPointer(Amp::loudestChannel(buffer.getArrayOfReadPointers(), channels, n));
+    if (!amp->setUserIr(std::vector<float>(d, d + n), reader->sampleRate)) return false;
     const juce::ScopedLock lock(irLock_);
     irFile_ = file;
     irLoaded_ = true;
@@ -270,6 +320,25 @@ bool NightrigProcessor::loadStateUndoable(const std::string& text) {
     return undo_.perform(new StateChange(*this, saveStateText(), text));
 }
 
+void NightrigProcessor::switchType(int from, const Settings& fromStarter, int to, const Settings& toStarter) {
+    Settings target = toStarter;
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        auto& leaving = memory_[from];
+        leaving = fromStarter;
+        for (auto& [id, v] : leaving) { auto* q = parameterFor(id); v = q->convertFrom0to1(q->getValue()); }
+        if (const auto known = memory_.find(to); known != memory_.end())
+            for (auto& [id, v] : target) for (const auto& [storedId, stored] : known->second) if (storedId == id && std::isfinite(stored)) v = stored;
+    }
+    undo_.beginNewTransaction(); // everything below undoes as one step
+    for (const auto& [id, v] : target) {
+        auto* q = parameterFor(id);
+        q->beginChangeGesture();
+        q->setValueNotifyingHost(q->convertTo0to1(v));
+        q->endChangeGesture();
+    }
+}
+
 bool NightrigProcessor::loadIrUndoable(const juce::File& file) {
     const auto before = saveStateText();
     if (!readIr(file)) return false;
@@ -282,6 +351,9 @@ bool NightrigProcessor::loadIrUndoable(const juce::File& file) {
 juce::AudioProcessorEditor* NightrigProcessor::createEditor() {
     if (dynamic_cast<amp::NightrigAmp*>(module_.get()) != nullptr) return new AmpEditor(*this);
     if (dynamic_cast<eq::NightrigEq*>(module_.get()) != nullptr) return new EqEditor(*this);
+    if (dynamic_cast<keysfx::NightrigKeysFx*>(module_.get()) != nullptr) return new KeysEditor(*this);
+    if (dynamic_cast<drumfx::NightrigDrumFx*>(module_.get()) != nullptr) return new DrumsEditor(*this);
+    if (dynamic_cast<acousticfx::NightrigAcousticFx*>(module_.get()) != nullptr) return new AcousticEditor(*this);
     return new juce::GenericAudioProcessorEditor(*this);
 }
 

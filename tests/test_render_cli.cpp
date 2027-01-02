@@ -6,6 +6,10 @@
 #include <filesystem>
 #include <string>
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+
 namespace fs = std::filesystem;
 
 static int runRender(const std::string& args) {
@@ -42,5 +46,19 @@ TEST("render cli: failed state save -> non-zero exit, WAV still written; good pa
 
     const int missingIn = runRender("--state \"" + (dir / "nope.nrpreset").string() + "\" --in \"" + in.string() + "\" --out \"" + out.string() + "\"");
     CHECK_MSG(missingIn != 0, "missing state file exit code " + std::to_string(missingIn));
+
+    // NR2-12: a bad value is an error message, not a crash. A crash on POSIX is a signal, not an exit code.
+    const std::string files = " --in \"" + in.string() + "\" --out \"" + out.string() + "\"";
+    for (const char* args : { "--bpm nan", "--bpm inf", "--bpm -3", "--bpm fast", "--block 0", "--block 99999999999", "--block abc", "--block",
+                              "--set b4.gain=abc", "--set b4.gain=", "--set b4.gain=nan", "--set b4.gain=3x", "--set nothing=1", "--set b4.gain" }) {
+        const int raw = runRender(std::string(args) == "--block" ? files + " " + args : args + files);
+#ifdef _WIN32
+        const int code = raw;
+#else
+        const int code = WIFEXITED(raw) ? WEXITSTATUS(raw) : -1;
+#endif
+        CHECK_MSG(code == 1 || code == 2, std::string(args) + ": exit code " + std::to_string(code));
+    }
+    CHECK(runRender("--set b4.gain=3.5 --block 64 --bpm 97.5" + files) == 0);
     fs::remove_all(dir);
 }
