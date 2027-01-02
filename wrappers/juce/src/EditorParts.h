@@ -42,6 +42,22 @@ private:
     std::unique_ptr<juce::ComboBoxParameterAttachment> typeAtt_;
 };
 
+/** How one amplifier introduces itself: names as plain text and Nightrig's own tint. */
+struct HeadLook { const char* make; const char* model; const char* archetype; juce::Colour tint; };
+
+/** One selectable amplifier in the rail: make, model and generic archetype. */
+class HeadCard : public juce::Button {
+public:
+    HeadCard(const HeadLook& look, ui::NightrigLookAndFeel& lnf);
+    void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+private:
+    HeadLook look_;
+    ui::NightrigLookAndFeel& lnf_;
+};
+
+/** The chosen amplifier, drawn large in Nightrig's own style. drive 0..1 lights the tubes or lamps. */
+void paintAmpHead(juce::Graphics&, ui::NightrigLookAndFeel&, juce::Rectangle<float>, const HeadLook&, float drive, float grilleHeight = 118.0f, bool tubes = true);
+
 class LevelMeter : public juce::Component {
 public:
     explicit LevelMeter(ui::NightrigLookAndFeel& lnf) : lnf_(lnf) {}

@@ -75,6 +75,22 @@ Old Radio, Megaphone, Walkie-Talkie, Worn Cassette), ducked delay and reverb, pl
 real-time part of pitch correction (§4.7 item 4); key detection and the graphical note editor are not started.
 See `docs/dsp/nightrig-vocalfx.md`.
 
+## Nightrig Bass (owner request 2026-12-23)
+
+Module id `nightrig.bass`; working name. **The name and the archetype names below are proposals, not yet approved by the owner.**
+Effects for bass tracks. Heads: American Tweed Bass 59, American Flip-Top 64, American Tube Stack 70, British Bass 100, American
+Solid-State 69, American Solid-State 83, American Hybrid 350, Modern Bass Drive. The UI shows real make and model as text (ADR 0004).
+Eight matching cabinets, user IR import, DI blend. Drives: Warm Preamp, Round Overdrive, Grind, Wool Fuzz, Ripped Fuzz, Octave Growl.
+Octaver, bass synth and envelope filter, plus the shared compressor, chop, modulation, delay and reverb. See `docs/dsp/nightrig-bass.md`.
+
+## Nightrig Acoustic FX (owner request 2026-12-23)
+
+Module id `nightrig.acousticfx`; working name, not yet confirmed by the owner. Effects for acoustic and orchestral tracks, not a playable
+instrument. Instruments: Steel Guitar, Nylon Guitar, Mandolin & Banjo, Harp, Cimbalom, Violin & Viola, Cello & Contrabass, String Section,
+Trumpet, Trombone & Horn, Brass Section, Saxophone, Flute & Recorder, Clarinet & Oboe, Accordion, Harmonica. Effects: noise taming, swell,
+ten bodies, seven mutes, drives (Ribbon Mic, Tube Mic, Bullet Mic, Folk Amp), polyphonic harmony, resonant strings, ensemble and musette, plus the
+shared compressor, modulation, delay and reverb. See `docs/dsp/nightrig-acousticfx.md`.
+
 ## Nightrig Drums (§4.3)
 Synth engine (kick, snare, clap, hats, toms, cymbals, cowbell, rim, shaker) with archetypes
 **Analog Boom Box**, **Analog Punch Box**, **Analog Tick Box**, **Classic Digital Kit** (generic stand-ins for the

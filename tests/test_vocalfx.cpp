@@ -409,6 +409,45 @@ TEST("vocalfx: the result does not depend on the host block size") {
     for (int block : { 64, 512, 4096 }) CHECK_MSG(render1(block) == reference, std::to_string(block));
 }
 
+TEST("vocalfx: every effect and type renders the same after reset() and prepare() as the first time") {
+    Singer s(0.5); s.sing(0.02, 0.45, 0.5, 0, [](double) { return 57.3; });
+    NightrigVocalFx names;
+    for (const char* on : kSwitches) {
+        const std::string type = std::string(on).substr(0, std::string(on).find('.')) + ".type";
+        const int index = names.params().indexOf(type);
+        const int count = index >= 0 ? static_cast<int>(names.params().spec(index).choices.size()) : 1;
+        for (int t = 0; t < count; ++t) {
+            NightrigVocalFx m; neutral(m); setParam(m, on, 1); if (index >= 0) setParam(m, type.c_str(), static_cast<float>(t));
+            if (std::string(on) == "speaker.on") setParam(m, "speaker.crush", 5);
+            auto first = s.audio, second = s.audio, third = s.audio;
+            m.prepare(kFs, 256, 2); render(m, first, 256); m.reset(); render(m, second, 256); m.prepare(kFs, 256, 2); render(m, third, 256);
+            CHECK_MSG(first == second && first == third, type + " " + std::to_string(t));
+        }
+    }
+}
+
+TEST("vocalfx: an effect fades out the same at buffers of 7 and 256 samples") {
+    Singer s(0.6); s.sing(0.02, 0.56, 0.5, 0, [](double) { return 57.3; });
+    for (const char* on : kSwitches) {
+        const auto fade = [&](size_t block) { // off after 256 * 56 samples, which both block sizes reach
+            NightrigVocalFx m; neutral(m); setParam(m, on, 1); m.prepare(kFs, 256, 2);
+            auto b = s.audio;
+            for (size_t pos = 0; pos + block <= b[0].size(); pos += block) {
+                if (pos == 256 * 56) setParam(m, on, 0);
+                float* ch[2] = { b[0].data() + pos, b[1].data() + pos };
+                ProcessContext ctx; ctx.channels = ch; ctx.numChannels = 2; ctx.numSamples = static_cast<int>(block);
+                m.process(ctx);
+            }
+            return b;
+        };
+        const auto a = fade(7), b = fade(256);
+        // Controls move per chunk, so the two differ a little all the time: the fade must not add to that.
+        const auto differ = [&](size_t from) { float w = 0.0f; for (size_t c = 0; c < 2; ++c) for (size_t i = from; i < from + 4096; ++i) w = std::max(w, std::fabs(a[c][i] - b[c][i])); return w; };
+        const float before = differ(256 * 56 - 4096), during = differ(256 * 56);
+        CHECK_MSG(during <= 1.1f * before + 0.02f, std::string(on) + " before " + std::to_string(before) + " during " + std::to_string(during));
+    }
+}
+
 TEST("vocalfx: extreme settings, all rates and block sizes stay finite") {
     for (double sr : { 44100.0, 96000.0, 192000.0 }) for (int block : { 16, 777, 8192 }) for (int v = 0; v < 7; ++v) {
         NightrigVocalFx m;
