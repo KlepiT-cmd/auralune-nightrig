@@ -1,4 +1,5 @@
 #include "nightrig/modules/Registry.h"
+#include "nightrig/acousticfx/NightrigAcousticFx.h"
 #include "nightrig/amp/NightrigAmp.h"
 #include "nightrig/bass/NightrigBass.h"
 #include "nightrig/drumfx/NightrigDrumFx.h"
@@ -14,6 +15,7 @@ const std::vector<ModuleInfo>& availableModules() {
         { bass::NightrigBass::kModuleId, "Nightrig Bass", "Bass", 3 },
         { keysfx::NightrigKeysFx::kModuleId, "Nightrig Keys FX", "Keyboards", 3 },
         { drumfx::NightrigDrumFx::kModuleId, "Nightrig Drum FX", "Drums", 3 },
+        { acousticfx::NightrigAcousticFx::kModuleId, "Nightrig Acoustic FX", "Acoustic & orchestral", 3 },
     };
     return list;
 }
@@ -24,6 +26,7 @@ ModulePtr createModule(const std::string& id) {
     if (id == bass::NightrigBass::kModuleId) return std::make_unique<bass::NightrigBass>();
     if (id == keysfx::NightrigKeysFx::kModuleId) return std::make_unique<keysfx::NightrigKeysFx>();
     if (id == drumfx::NightrigDrumFx::kModuleId) return std::make_unique<drumfx::NightrigDrumFx>();
+    if (id == acousticfx::NightrigAcousticFx::kModuleId) return std::make_unique<acousticfx::NightrigAcousticFx>();
     return nullptr;
 }
 

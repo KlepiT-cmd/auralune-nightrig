@@ -1,15 +1,16 @@
 # Nightrig – Windows telepítés és saját fordítás
 
-A csomagban öt plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák), a **Nightrig Bass**
+A csomagban hat plugin van: a **Nightrig Amp** (gitárerősítő-fejek, ládák), a **Nightrig Bass**
 (basszuserősítő-fejek, ládák, pedálok), a **Nightrig Keys FX** (effektek zongorához,
-elektromos zongorához, orgonához, clavhoz, szintihez), a **Nightrig Drum FX** (effektek dobsávra) és a **Nightrig EQ**.
+elektromos zongorához, orgonához, clavhoz, szintihez), a **Nightrig Drum FX** (effektek dobsávra),
+a **Nightrig Acoustic FX** (effektek akusztikus gitárhoz, vonósokhoz, fúvósokhoz, cimbalomhoz, harmonikához) és a **Nightrig EQ**.
 
 ## A) Kész csomag telepítése (GitHub Actions-ből letöltött zip)
 
 A zipben ez van:
 
-- `Nightrig Amp.vst3`, `Nightrig Bass.vst3`, `Nightrig Keys FX.vst3`, `Nightrig Drum FX.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
-- `Nightrig Amp.exe`, `Nightrig Bass.exe`, `Nightrig Keys FX.exe`, `Nightrig Drum FX.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
+- `Nightrig Amp.vst3`, `Nightrig Bass.vst3`, `Nightrig Keys FX.vst3`, `Nightrig Drum FX.vst3`, `Nightrig Acoustic FX.vst3`, `Nightrig EQ.vst3` – a VST3 pluginok (ezek mappák, egyben kell másolni őket)
+- `Nightrig Amp.exe`, `Nightrig Bass.exe`, `Nightrig Keys FX.exe`, `Nightrig Drum FX.exe`, `Nightrig Acoustic FX.exe`, `Nightrig EQ.exe` – önálló programok, DAW nélkül is futnak
 - `*.clap` – CLAP pluginok (ha a DAW-od ismeri, pl. Bitwig, Reaper)
 - `presets` – gyári presetek, a plugin *Load* gombjával tölthetők be
 
@@ -23,7 +24,7 @@ A zipben ez van:
    - **Ableton Live**: Settings → Plug-ins → *VST3 Plug-In System Folders* bekapcsolva → *Rescan*.
    - **FL Studio**: Options → Manage plugins → *Find plugins*.
    - **Cubase / Studio One**: magától megtalálja indításkor.
-5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp**, **Nightrig Bass**, **Nightrig Keys FX**, **Nightrig Drum FX** és **Nightrig EQ**.
+5. Tedd be effektként egy sávra: a gyártó neve **Auralune**, a pluginok neve **Nightrig Amp**, **Nightrig Bass**, **Nightrig Keys FX**, **Nightrig Drum FX**, **Nightrig Acoustic FX** és **Nightrig EQ**.
 
 Az önálló `.exe`-t elég dupla kattintással indítani. Első indításkor az *Options / Audio settings*
 menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
@@ -62,6 +63,15 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 - A *Layer* minden ütés alá saját dobhangot tesz. Teljes szerkónál a *Listens to* gombbal választod ki, hogy a lábdobra vagy a pergőre figyeljen;
   a *Dry* 0-ra állítva csak az új hang marad.
 
+### Akusztikus és zenekari hangszer a Nightrig Acoustic FX-be
+
+- Ez is effekt: a hangszer sávjára tedd, a felvétel vagy a hangszerplugin **után**.
+- Felül válaszd ki a hangszert (gitár, mandolin, hárfa, cimbalom, vonósok, rézfúvósok, fafúvósok, tangóharmonika, szájharmonika).
+- *Tame*: az ujjcsúszás, a vonózaj és a levegőzaj halkítása. *Body*: fatestet ad a vékony, pickupos hangnak.
+- *Mute*: hangfogók. A *Motion* feltekerve a hangosabb hangoknál nyitja a hangfogót, ettől lesz „vá-vá” hangja.
+- *Resonant Strings*: együtt zengő húrok. A *Key* gombot állítsd a dal hangnemére.
+- *Ensemble*: egy játékosból szekciót csinál, a *Musette* a tangóharmonika lebegő hangja.
+
 **Windows SmartScreen** figyelmeztethet, mert a fájl nincs aláírva: *További információ → Futtatás mindenképp*.
 
 ## B) Fordítás saját gépen (minden ingyenes)
@@ -81,7 +91,7 @@ menüben válaszd ki a hangkártyádat (ASIO, ha van; különben WASAPI).
 
    Az első futás letölti a JUCE-t (internet kell), ez pár perc. A fordítás 5–15 perc.
 5. A kész fájlok itt lesznek:
-   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigBass_artefacts`, `NightrigKeysFX_artefacts`, `NightrigDrumFX_artefacts`, `NightrigEQ_artefacts`)
+   - `build-plugins\wrappers\juce\NightrigAmp_artefacts\Release\VST3\Nightrig Amp.vst3` (és ugyanígy `NightrigBass_artefacts`, `NightrigKeysFX_artefacts`, `NightrigDrumFX_artefacts`, `NightrigAcousticFX_artefacts`, `NightrigEQ_artefacts`)
    - `...\Release\Standalone\Nightrig Amp.exe`
    - `...\Release\CLAP\Nightrig Amp.clap`
 6. Telepítés: lásd fent az A) rész 2–5. lépését.
