@@ -81,7 +81,7 @@ private:
     juce::ToggleButton contrast_;
     juce::Label latency_, activity_;     // activity: what de-esser and compressor are doing
 
-    /** Each voice keeps its own settings while the editor is open. */
+    /** Voice on show; the processor remembers the settings of each. */
     int shown_ = -1;
 };
 

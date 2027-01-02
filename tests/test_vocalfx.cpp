@@ -403,6 +403,62 @@ TEST("vocalfx: every switch, type and knob change is click-free") {
     }
 }
 
+TEST("vocalfx: De-Pop and De-Ess move without a click while their detectors are at work") {
+    Buffer hum(2, std::vector<float>(48128)), hiss = hum;
+    uint32_t seed = 3; double last = 0.0;
+    for (size_t i = 0; i < hum[0].size(); ++i) {
+        double v = 0.0; for (int h = 1; h < 40; ++h) v += std::sin(kTwoPi * std::fmod(h * 82.4 * static_cast<double>(i) / kFs, 1.0)) / (h * h);
+        hum[0][i] = hum[1][i] = static_cast<float>(0.15 * v);
+        seed = seed * 1664525u + 1013904223u; const double x = static_cast<double>(seed >> 8) / 8388608.0 - 1.0;
+        hiss[0][i] = hiss[1][i] = static_cast<float>(0.1 * (x - last)); last = x;
+    }
+    const auto play = [](Buffer b, const char* id, float from, float to) {
+        NightrigVocalFx m; neutral(m); setParam(m, "clean.on", 1); setParam(m, "clean.lowcut", 20); setParam(m, "clean.depop", 0); setParam(m, "clean.deess", 0);
+        setParam(m, id, from); m.prepare(kFs, 256, 2);
+        for (size_t pos = 0; pos < b[0].size(); pos += 256) {
+            if (pos == 24064) setParam(m, id, to);
+            float* ch[2] = { b[0].data() + pos, b[1].data() + pos };
+            ProcessContext ctx; ctx.channels = ch; ctx.numChannels = 2; ctx.numSamples = 256; m.process(ctx);
+        }
+        return b;
+    };
+    for (const char* id : { "clean.depop", "clean.deess" }) for (float from : { 0.0f, 10.0f }) {
+        const auto& in = std::string(id) == "clean.depop" ? hum : hiss;
+        const auto changed = play(in, id, from, 10.0f - from), before = play(in, id, from, from), after = play(in, id, 10.0f - from, 10.0f - from);
+        double apart = 0.0, first = 0.0;
+        for (size_t i = 24000; i < 24000 + 2400; ++i) apart = std::max(apart, static_cast<double>(std::fabs(after[0][i] - before[0][i])));
+        for (size_t i = 24064 + 40; i < 24064 + 40 + 48; ++i) first = std::max(first, static_cast<double>(std::fabs(changed[0][i] - before[0][i])));
+        CHECK_MSG(apart > 0.02, std::string(id) + " does something: " + std::to_string(apart));
+        CHECK_MSG(first < 0.1 * apart, std::string(id) + " " + std::to_string(first) + " of " + std::to_string(apart)); // 1 ms into a 30 ms ramp
+    }
+}
+
+TEST("vocalfx: a low voice with a low Formant starts every word without a burst") {
+    for (const char* on : { "tune.on", "harmony.on" }) for (float formant : { -12.0f, -9.0f, -7.0f }) {
+        float peak = 0.0f;
+        for (uint32_t take = 1; take <= 12; ++take) {
+            uint32_t seed = take * 7919u;
+            const auto random = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<double>(seed >> 8) / 16777216.0; };
+            NightrigVocalFx m; setParam(m, on, 1); setParam(m, "harmony.type", 4); setParam(m, "tune.formant", formant); setParam(m, "harmony.formant", formant);
+            m.prepare(kFs, 240, 2);
+            double phase = 0.0;
+            for (int word = 0; word < 8; ++word) {
+                const double f = 65.0 + 35.0 * random(), shape = random();
+                Buffer b(2, std::vector<float>(14400));
+                for (size_t i = 0; i < b[0].size(); ++i) {
+                    const double t = static_cast<double>(i), env = std::max(0.0, std::min({ 1.0, t / 480.0, (10000.0 - t) / 960.0 }));
+                    phase += f / kFs; phase -= std::floor(phase);
+                    double v = 0.0; if (env > 0.0) for (int h = 1; h < 25; ++h) v += std::sin(kTwoPi * h * phase + shape * h * h) / h;
+                    b[0][i] = b[1][i] = static_cast<float>(0.12 * env * v + 0.0005 * (2.0 * random() - 1.0));
+                }
+                render(m, b, 240);
+                for (float v : b[0]) peak = std::max(peak, std::fabs(v));
+            }
+        }
+        CHECK_MSG(peak < 1.2f, std::string(on) + " formant " + std::to_string(formant) + " peak " + std::to_string(peak));
+    }
+}
+
 TEST("vocalfx: the result does not depend on the host block size") {
     auto render1 = [](int block) { NightrigVocalFx m; starter(m, 7); setParam(m, "harmony.on", 1); m.prepare(kFs, block, 2); auto b = phrase(1.0); render(m, b, block); return b; };
     const auto reference = render1(32);

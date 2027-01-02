@@ -286,7 +286,10 @@ void PitchHead::start(const VoiceMemory& m, const PitchTracker& tracker, double 
     if (r.voiced()) {
         if (!voiced_) { // the voice starts: put a pulse where it was sung, so an unshifted voice comes out as it went in
             source = loudestNear(m, next_, period);
-            while (source < now + 0.25 * period) source += period;
+            // With a low formant the last unvoiced grain can lie well ahead: the pulse has to follow it, or the handover had no length.
+            double earliest = now + 0.25 * period;
+            for (const auto& g : grains_) if (g.active) earliest = std::max(earliest, g.out + 0.1 * period);
+            while (source < earliest) source += period;
             for (auto& g : grains_) if (g.active && g.out >= now - 1.0) g.right = source - g.out; // the last grain hands over to this one
             next_ = source;
             period_ = (next_ - now) * std::clamp(s.formant, 0.5, 2.0);

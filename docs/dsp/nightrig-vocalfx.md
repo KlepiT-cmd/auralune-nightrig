@@ -69,7 +69,18 @@ Strongest non-harmonic component below 20 kHz, relative to the strongest harmoni
 | Torn Preamp | −86 | −121 | −146 |
 | Scream Fuzz | −67 | −85 | −110 |
 
-Not measured: aliasing of the small speakers, of the vocoder carrier (rounded saws at the host rate) and of Formant above 0.
+### Aliasing of the small speakers (1 kHz at −6 dBFS, 48 kHz, strongest below 20 kHz)
+| Speaker | Dirt 4 | Dirt 10 |
+|---|---|---|
+| Telephone | −130 dBc | −68 dBc |
+| Old Radio | −122 dBc | −64 dBc |
+| Megaphone | −80 dBc | −58 dBc |
+| Walkie-Talkie | −73 dBc | −63 dBc |
+| Worn Cassette | −140 dBc | −75 dBc |
+
+The Robot glides once per chunk, so its carrier phase differs when the host uses buffers that are not multiples of 32 samples; the level does not.
+
+Not measured: aliasing of the vocoder carrier (rounded saws at the host rate) and of Formant above 0.
 
 ### Gain staging
 Starter sounds are within ±4 dB of the input for a voice around −20 dBFS, factory sounds within ±6 dB (tested). There is no limiter at the end.

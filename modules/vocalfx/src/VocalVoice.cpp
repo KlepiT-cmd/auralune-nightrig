@@ -65,6 +65,7 @@ void CleanUp::prepare(double sampleRate) noexcept {
     sr_ = sampleRate;
     mix_.prepare(sr_, 0.030);
     cutHz_.prepare(sr_, 0.050);
+    for (auto* a : { &essAmount_, &popAmount_ }) a->prepare(sr_, 0.030);
 }
 
 void CleanUp::reset(bool on) noexcept {
@@ -78,7 +79,8 @@ void CleanUp::reset(bool on) noexcept {
 void CleanUp::process(double* const* ch, int nch, int n, bool on, bool voiced, const Settings& s) noexcept {
     mix_.setTarget(on ? 1.0f : 0.0f);
     cutHz_.setTarget(static_cast<float>(s.lowCutHz));
-    if (snap_) cutHz_.setImmediate(static_cast<float>(s.lowCutHz));
+    essAmount_.setTarget(static_cast<float>(0.94 * s.deEss)); popAmount_.setTarget(static_cast<float>(s.dePop * (2.0 - s.dePop)));
+    if (snap_) { cutHz_.setImmediate(static_cast<float>(s.lowCutHz)); for (auto* a : { &essAmount_, &popAmount_ }) a->setImmediate(a->target()); }
     const double cutTo = warp(static_cast<double>(cutHz_.skip(n)), sr_);
     if (snap_) { cut_ = cutTo; snap_ = false; }
     const double cutStep = (cutTo - cut_) / n;
@@ -89,7 +91,7 @@ void CleanUp::process(double* const* ch, int nch, int n, bool on, bool voiced, c
     const double thinNorm = 1.0 / (1.0 + thin * (thin + kDamp));
     const double openAt = dbToGain(s.gateDb);
     const bool gated = s.gateDb > -79.5;
-    unvoiced_ = voiced ? 0 : unvoiced_ + n;
+    unvoiced_ = voiced ? 0 : std::min(unvoiced_ + n, static_cast<int>(sr_)); // a second is as good as forever
     for (int i = 0; i < n; ++i) {
         cut_ += cutStep;
         const double cutNorm = 1.0 / (1.0 + cut_ * (cut_ + kDamp));
@@ -126,16 +128,16 @@ void CleanUp::process(double* const* ch, int nch, int n, bool on, bool voiced, c
         else if (level_ < 0.6 * openAt && hold_ > 0) --hold_;
         if (hold_ == 0) open_ = false;
         gateDb_ += (open_ ? quick : back) * ((open_ ? 0.0 : -50.0) - gateDb_);
-        const double t = mix_.next();
+        const double t = mix_.next(), essCut = static_cast<double>(essAmount_.next()) * ess_, popCut = static_cast<double>(popAmount_.next()) * pop_;
         if (t <= 0.0) continue;
-        const double wet = smooth(t), essCut = 0.94 * s.deEss * ess_, popCut = s.dePop * (2.0 - s.dePop) * pop_, gain = dbToGain(breathDb_ + gateDb_);
+        const double wet = smooth(t), gain = dbToGain(breathDb_ + gateDb_);
         for (int c = 0; c < nch; ++c) {
             const double y = gain * (clean[c] - essCut * top[c] - popCut * (clean[c] - lean[c]));
             ch[c][i] += wet * (y - ch[c][i]);
         }
     }
     cut_ = cutTo;
-    essDb_ = on ? -20.0 * std::log10(1.0 - 0.94 * s.deEss * ess_) : 0.0;
+    essDb_ = on ? -20.0 * std::log10(1.0 - static_cast<double>(essAmount_.current()) * ess_) : 0.0;
 }
 
 // --- Tone ---------------------------------------------------------------------

@@ -38,7 +38,7 @@ private:
     double level_ = 0.0, loud_ = 0.0, breathDb_ = 0.0, gateDb_ = 0.0;
     int unvoiced_ = 0, hold_ = 0;
     bool snap_ = true, open_ = true;
-    LinearSmoother mix_;
+    LinearSmoother mix_, essAmount_, popAmount_;
     LogSmoother cutHz_;
     std::array<Side, 2> side_{};
 };
